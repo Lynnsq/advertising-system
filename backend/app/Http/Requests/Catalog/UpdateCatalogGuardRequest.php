@@ -23,6 +23,7 @@ class UpdateCatalogGuardRequest extends FormRequest
             'stock_status' => ['sometimes', 'string', 'in:in_stock,low_stock,out_of_stock'],
             'has_buy_box' => ['sometimes', 'boolean'],
             'inventory_qty' => ['sometimes', 'integer', 'min:0'],
+            'run_guard_now' => ['sometimes', 'boolean'],
         ];
     }
 }

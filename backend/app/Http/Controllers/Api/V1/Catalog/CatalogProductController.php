@@ -7,10 +7,12 @@ namespace App\Http\Controllers\Api\V1\Catalog;
 use App\Domain\AdPlatform\RetailReadinessEvaluator;
 use App\Domain\Ads\AdScopeGuard;
 use App\Domain\Audit\AuditLogger;
+use App\Domain\Automation\BuyBoxGuardService;
 use App\Domain\Tenancy\DataScopeResolver;
 use App\Domain\Tenancy\TenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Catalog\CheckCatalogReadinessRequest;
+use App\Http\Requests\Catalog\PatrolBuyBoxGuardRequest;
 use App\Http\Requests\Catalog\UpdateCatalogGuardRequest;
 use App\Http\Resources\Catalog\CatalogProductResource;
 use App\Models\CatalogProduct;
@@ -47,12 +49,18 @@ class CatalogProductController extends Controller
         private readonly AdScopeGuard $scopeGuard,
         private readonly TenantContext $tenantContext,
         private readonly RetailReadinessEvaluator $readinessEvaluator,
+        private readonly BuyBoxGuardService $buyBoxGuard,
         private readonly AuditLogger $auditLogger,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
-        $query = CatalogProduct::query()->with('store');
+        $query = CatalogProduct::query()
+            ->with('store')
+            ->withCount([
+                'adItems as active_ad_items_count' => static fn ($q) => $q->where('status', 'enabled'),
+                'adItems as guard_paused_ad_items_count' => static fn ($q) => $q->where('status', 'paused')->where('paused_by_guard', true),
+            ]);
 
         $keyword = $request->query('keyword');
         if (is_string($keyword) && trim($keyword) !== '') {
@@ -249,7 +257,12 @@ class CatalogProductController extends Controller
         }
 
         $validated = $request->validated();
+        $runGuardNow = (bool) ($validated['run_guard_now'] ?? false);
+        unset($validated['run_guard_now']);
+
         $before = $resolved->toArray();
+        $previousStockStatus = (string) $resolved->stock_status;
+        $previousHasBuyBox = (bool) $resolved->has_buy_box;
 
         $updates = $validated;
         if (isset($updates['stock_status']) || isset($updates['has_buy_box']) || isset($updates['inventory_qty'])) {
@@ -277,7 +290,85 @@ class CatalogProductController extends Controller
             tenantId: (int) $this->tenantContext->tenantId(),
         );
 
+        $stockOrBuyBoxChanged = ((string) $fresh->stock_status !== $previousStockStatus)
+            || ((bool) $fresh->has_buy_box !== $previousHasBuyBox);
+
+        if ($runGuardNow || ($stockOrBuyBoxChanged && (bool) $fresh->auto_pause_on_stockout)) {
+            $outcome = $this->buyBoxGuard->evaluateProduct($fresh, $user, false);
+            $fresh = $fresh->fresh('store') ?? $fresh;
+            $fresh->setAttribute('guard_execution', $this->buyBoxGuard->wrapOutcomeAsPatrolResult($outcome));
+        }
+
+        $fresh->loadCount([
+            'adItems as active_ad_items_count' => static fn ($q) => $q->where('status', 'enabled'),
+            'adItems as guard_paused_ad_items_count' => static fn ($q) => $q->where('status', 'paused')->where('paused_by_guard', true),
+        ]);
+
         return ApiResponse::success((new CatalogProductResource($fresh))->resolve($request));
+    }
+
+    public function patrolGuard(PatrolBuyBoxGuardRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $tenantId = (int) $this->tenantContext->tenantId();
+        $validated = $request->validated();
+
+        $dryRun = (bool) ($validated['dry_run'] ?? false);
+        if (! $dryRun && ! $user->is_platform_admin && ! $user->can('catalog.products.manage')) {
+            return ApiResponse::error(ApiResponse::CODE_FORBIDDEN, 'Insufficient permission to execute Buy Box guard patrol', 403);
+        }
+
+        $storeId = isset($validated['store_id']) && $validated['store_id'] !== null
+            ? (int) $validated['store_id']
+            : null;
+
+        $productIds = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => (int) $id, (array) ($validated['product_ids'] ?? [])),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($storeId !== null) {
+            $store = $this->dataScopeResolver->withoutAdDataScope(
+                static fn (): ?Store => Store::query()->find($storeId),
+            );
+            if (! $store instanceof Store) {
+                return ApiResponse::error(ApiResponse::CODE_VALIDATION_ERROR, 'Selected store does not belong to current tenant', 422);
+            }
+            if (! $this->dataScopeResolver->allowsStore($user, $store)) {
+                return ApiResponse::error(ApiResponse::CODE_FORBIDDEN, 'Insufficient data scope', 403);
+            }
+        }
+
+        if ($productIds !== []) {
+            /** @var EloquentCollection<int, CatalogProduct> $products */
+            $products = $this->dataScopeResolver->withoutAdDataScope(
+                static fn (): EloquentCollection => CatalogProduct::query()
+                    ->whereIn('id', $productIds)
+                    ->orderBy('id')
+                    ->get(),
+            );
+
+            if ($products->count() !== count($productIds)) {
+                return ApiResponse::error(ApiResponse::CODE_NOT_FOUND, 'Catalog product not found', 404);
+            }
+
+            foreach ($products as $product) {
+                if (! $this->scopeGuard->allowsCatalogProduct($user, $product)) {
+                    return ApiResponse::error(ApiResponse::CODE_FORBIDDEN, 'Insufficient data scope', 403);
+                }
+            }
+        }
+
+        $result = $this->buyBoxGuard->patrolForTenant(
+            tenantId: $tenantId,
+            actor: $user,
+            storeId: $storeId,
+            productIds: $productIds !== [] ? $productIds : null,
+            dryRun: $dryRun,
+        );
+
+        return ApiResponse::success($result);
     }
 
     private function findScopedCatalogProduct(User $user, string $rawProductId): CatalogProduct|JsonResponse
