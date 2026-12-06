@@ -26,9 +26,6 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_unicode_ci
-          --default-storage-engine=INNODB
           --health-cmd="mysqladmin ping -h localhost -uroot -proot_secret"
           --health-interval=10s
           --health-timeout=5s
@@ -51,6 +48,7 @@ jobs:
       DB_DATABASE: advertising_system_testing
       DB_USERNAME: ad_user
       DB_PASSWORD: ad_secret
+      REDIS_CLIENT: phpredis
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: 6379
 
