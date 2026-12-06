@@ -28,4 +28,6 @@ Route::prefix('v1')->group(function (): void {
 
     require __DIR__.'/api_iam.php';
     require __DIR__.'/api_settings.php';
+    require __DIR__.'/api_ads.php';
+    require __DIR__.'/api_tasks.php';
 });
