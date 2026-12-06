@@ -1,4 +1,5 @@
 import phase2ZhCN from './phase2';
+import phase3ZhCN from './phase3';
 
 const zhCN = {
   app: {
@@ -119,7 +120,6 @@ const zhCN = {
   },
   menu: {
     overview: '工作台总览',
-    dashboard: '工作台总览',
     iam: '组织与权限',
     departments: '部门架构',
     iamDepartments: '部门架构',
@@ -161,6 +161,7 @@ const zhCN = {
     health: '健康诊断',
     system_health: '健康诊断',
     ...phase2ZhCN.menu,
+    ...phase3ZhCN.menu,
   },
   overview: {
     pageTitle: '多租户 IAM 与权限总览中心',
@@ -580,6 +581,10 @@ const zhCN = {
     catalog: phase2ZhCN.catalog,
     tasks: phase2ZhCN.tasks,
   },
+  dashboard: phase3ZhCN.dashboard,
+  analytics: phase3ZhCN.analytics,
+  charts: phase3ZhCN.charts,
+  phase3: phase3ZhCN,
 };
 
 export default zhCN;

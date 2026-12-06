@@ -10,8 +10,10 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   BankOutlined,
+  BarChartOutlined,
   BarcodeOutlined,
   BookOutlined,
+  BranchesOutlined,
   ClockCircleOutlined,
   CloudDownloadOutlined,
   CloudServerOutlined,
@@ -21,15 +23,18 @@ import {
   DashboardOutlined,
   DeploymentUnitOutlined,
   DollarOutlined,
+  DotChartOutlined,
   DownOutlined,
   FileSearchOutlined,
   FilterOutlined,
+  FunnelPlotOutlined,
   GlobalOutlined,
   GroupOutlined,
   HeartOutlined,
   HistoryOutlined,
   HomeOutlined,
   KeyOutlined,
+  LineChartOutlined,
   LockOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -44,6 +49,7 @@ import {
   SolutionOutlined,
   StopOutlined,
   SwapOutlined,
+  TableOutlined,
   TagsOutlined,
   TeamOutlined,
   ThunderboltOutlined,
@@ -62,6 +68,18 @@ const PLATFORM_SCOPE_KEY = '__PLATFORM_ALL__';
 const ICON_COMPONENTS: Record<string, Component> = {
   DashboardOutlined,
   dashboard: DashboardOutlined,
+  BarChartOutlined,
+  'bar-chart': BarChartOutlined,
+  DotChartOutlined,
+  'dot-chart': DotChartOutlined,
+  FunnelPlotOutlined,
+  'funnel-plot': FunnelPlotOutlined,
+  TableOutlined,
+  table: TableOutlined,
+  LineChartOutlined,
+  'line-chart': LineChartOutlined,
+  BranchesOutlined,
+  branches: BranchesOutlined,
   ThunderboltOutlined,
   thunderbolt: ThunderboltOutlined,
   RocketOutlined,
@@ -143,7 +161,12 @@ const ICON_COMPONENTS: Record<string, Component> = {
 };
 
 const MENU_NAME_TO_I18N: Record<string, string> = {
-  'dashboard.view': 'menu.overview',
+  'dashboard.view': 'menu.dashboard',
+  analytics: 'menu.analytics',
+  'analytics.drilldown.view': 'menu.analyticsDrilldown',
+  'analytics.placements.view': 'menu.analyticsPlacements',
+  'analytics.quadrant.view': 'menu.analyticsQuadrant',
+  'analytics.funnel.view': 'menu.analyticsFunnel',
   ads: 'menu.ads',
   'ads.campaigns.view': 'menu.adCampaigns',
   'ads.ad_groups.view': 'menu.adGroups',
@@ -173,6 +196,11 @@ const MENU_NAME_TO_I18N: Record<string, string> = {
 
 const MENU_NAME_FALLBACK_ICON: Record<string, Component> = {
   'dashboard.view': DashboardOutlined,
+  analytics: BarChartOutlined,
+  'analytics.drilldown.view': ApartmentOutlined,
+  'analytics.placements.view': TableOutlined,
+  'analytics.quadrant.view': DotChartOutlined,
+  'analytics.funnel.view': FunnelPlotOutlined,
   ads: ThunderboltOutlined,
   'ads.campaigns.view': RocketOutlined,
   'ads.ad_groups.view': GroupOutlined,
@@ -407,7 +435,7 @@ async function handleLogout(): Promise<void> {
       :theme="appStore.isDark ? 'dark' : 'light'"
       class="workbench-sider"
     >
-      <div class="sider-brand" @click="router.push('/overview')">
+      <div class="sider-brand" @click="router.push('/dashboard')">
         <div class="brand-mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
             <rect x="2" y="12" width="4.5" height="9" rx="1.2" fill="currentColor" opacity="0.7" />
@@ -645,9 +673,9 @@ async function handleLogout(): Promise<void> {
                 </div>
 
                 <a-menu class="user-panel-actions">
-                  <a-menu-item key="overview" @click="router.push('/overview')">
+                  <a-menu-item key="dashboard" @click="router.push('/dashboard')">
                     <template #icon><DashboardOutlined /></template>
-                    <span>{{ t('menu.overview') }}</span>
+                    <span>{{ t('menu.dashboard') }}</span>
                   </a-menu-item>
                   <a-menu-item key="health" @click="router.push('/health')">
                     <template #icon><MonitorOutlined /></template>

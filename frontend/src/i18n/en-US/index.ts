@@ -1,4 +1,5 @@
 import phase2EnUS from './phase2';
+import phase3EnUS from './phase3';
 
 const enUS = {
   app: {
@@ -119,7 +120,6 @@ const enUS = {
   },
   menu: {
     overview: 'Overview',
-    dashboard: 'Overview',
     iam: 'IAM & Governance',
     departments: 'Departments',
     iamDepartments: 'Departments',
@@ -161,6 +161,7 @@ const enUS = {
     health: 'Health Diagnostics',
     system_health: 'Health Diagnostics',
     ...phase2EnUS.menu,
+    ...phase3EnUS.menu,
   },
   overview: {
     pageTitle: 'IAM & Tenancy Command Center',
@@ -580,6 +581,10 @@ const enUS = {
     catalog: phase2EnUS.catalog,
     tasks: phase2EnUS.tasks,
   },
+  dashboard: phase3EnUS.dashboard,
+  analytics: phase3EnUS.analytics,
+  charts: phase3EnUS.charts,
+  phase3: phase3EnUS,
 };
 
 export default enUS;

@@ -37,6 +37,11 @@ const routes: RouteRecordRaw[] = [
     component: WorkbenchLayout,
     children: [
       {
+        path: 'overview',
+        name: 'overview-redirect',
+        redirect: '/dashboard',
+      },
+      {
         path: 'health',
         name: 'health-fallback',
         component: HealthView,
