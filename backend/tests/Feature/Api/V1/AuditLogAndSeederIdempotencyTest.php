@@ -213,7 +213,7 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'departments' => 5,
             'users' => 5,
             'roles' => 6,
-            'permissions' => 52,
+            'permissions' => 62,
             'data_permission_scopes' => 4,
             'audit_logs' => 6,
             'ad_platforms' => 2,
@@ -234,6 +234,12 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'ad_search_term_metrics' => 600,
             'ad_event_annotations' => 24,
             'async_tasks' => 0,
+            'automation_rules' => 6,
+            'automation_rule_runs' => 5,
+            'dayparting_schedules' => 4,
+            'alert_rules' => 6,
+            'alert_logs' => 6,
+            'ad_creatives' => 7,
         ];
 
         $firstCounts = [];
@@ -291,6 +297,17 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
         $this->assertSame(4, DB::table('ad_accounts')->where('tenant_id', $acmeId)->count());
         $this->assertSame(1, DB::table('stores')->where('tenant_id', $novaId)->where('code', 'NOVA-MX-3P-01')->where('currency', 'MXN')->count());
         $this->assertSame(1, DB::table('ad_accounts')->where('tenant_id', $novaId)->where('external_id', 'NOVA-ACC-2002')->where('currency', 'MXN')->count());
+
+        // Verify Phase 4 dayparting_enabled flag & creative spec_passed metadata after double seeding
+        $cmp1001Extra = json_decode((string) DB::table('ad_campaigns')->where('external_id', 'CMP-ACME-1001')->value('extra_attributes'), true);
+        $cmp1006Extra = json_decode((string) DB::table('ad_campaigns')->where('external_id', 'CMP-ACME-1006')->value('extra_attributes'), true);
+        $this->assertTrue($cmp1001Extra['dayparting_enabled'] ?? false);
+        $this->assertFalse($cmp1006Extra['dayparting_enabled'] ?? true);
+
+        $approvedMeta = json_decode((string) DB::table('ad_creatives')->where('seed_key', 'seed-creative-acme-sb-approved')->value('media_meta'), true);
+        $rejectedMeta = json_decode((string) DB::table('ad_creatives')->where('seed_key', 'seed-creative-acme-sb-rejected')->value('media_meta'), true);
+        $this->assertTrue($approvedMeta['spec_passed'] ?? false);
+        $this->assertFalse($rejectedMeta['spec_passed'] ?? true);
 
         // Verify login still works cleanly after double seeding
         $this->postJson('/api/v1/auth/login', [
