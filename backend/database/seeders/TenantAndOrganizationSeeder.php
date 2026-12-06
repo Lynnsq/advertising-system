@@ -323,6 +323,33 @@ class TenantAndOrganizationSeeder extends Seeder
                     'extra_attributes' => ['advertiser_type' => 'seller'],
                 ]);
 
+                $novaMxStore = $this->upsertStore($nova->id, $walmart->id, 'NOVA-MX-3P-01', [
+                    'name' => 'Nova Walmart MX 3P',
+                    'marketplace' => 'MX',
+                    'seller_type' => '3p_seller',
+                    'seller_id' => 'WM-NOVA-MX01',
+                    'currency' => 'MXN',
+                    'timezone' => 'America/Los_Angeles',
+                    'status' => 'active',
+                ]);
+
+                $this->upsertAdAccount($nova->id, $walmart->id, 'NOVA-ACC-2002', [
+                    'store_id' => $novaMxStore->id,
+                    'credential_id' => $novaCred->id,
+                    'name' => 'Nova Mexico 3P',
+                    'account_type' => '3p_seller',
+                    'brand' => 'Nova Home MX',
+                    'product_line' => 'Home & Kitchen',
+                    'owner_user_id' => $novaAdmin->id,
+                    'marketplace' => 'MX',
+                    'currency' => 'MXN',
+                    'timezone' => 'America/Los_Angeles',
+                    'status' => 'active',
+                    'sync_status' => 'synced',
+                    'last_synced_at' => Carbon::now('UTC')->subMinutes(35),
+                    'extra_attributes' => ['advertiser_type' => 'seller', 'region' => 'MX'],
+                ]);
+
                 // Data Permission Scopes (idempotent natural key: tenant_id + subject_type + subject_id)
                 $this->upsertDataScope($acme->id, 'role', $acmeRoles['tenant_admin']->id, 'all');
                 $this->upsertDataScope($acme->id, 'department', $dataAnalytics->id, 'custom', [

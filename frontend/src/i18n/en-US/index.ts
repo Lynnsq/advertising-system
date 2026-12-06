@@ -1,3 +1,5 @@
+import phase2EnUS from './phase2';
+
 const enUS = {
   app: {
     brandName: 'AdOps Workbench',
@@ -77,7 +79,7 @@ const enUS = {
     loginSubtitle: 'Enterprise Multi-Tenant Cross-Border Ad Operations & RBAC Governance',
     phaseTag: 'Phase 1 · Tenancy & RBAC',
     email: 'Work Email',
-    emailPlaceholder: 'Enter work email, e.g. admin@acme.test',
+    emailPlaceholder: "Enter work email, e.g. admin{'@'}acme.test",
     emailRequired: 'Email address is required',
     emailInvalid: 'Please enter a valid email address',
     password: 'Password',
@@ -158,6 +160,7 @@ const enUS = {
     settings_dictionaries: 'Dictionaries',
     health: 'Health Diagnostics',
     system_health: 'Health Diagnostics',
+    ...phase2EnUS.menu,
   },
   overview: {
     pageTitle: 'IAM & Tenancy Command Center',
@@ -565,6 +568,17 @@ const enUS = {
         traceId: 'Trace ID',
       },
     },
+  },
+  proTable: phase2EnUS.proTable,
+  ads: phase2EnUS.ads,
+  catalog: phase2EnUS.catalog,
+  tasks: phase2EnUS.tasks,
+  phase2: {
+    ...phase2EnUS.phase2,
+    proTable: phase2EnUS.proTable,
+    ads: phase2EnUS.ads,
+    catalog: phase2EnUS.catalog,
+    tasks: phase2EnUS.tasks,
   },
 };
 

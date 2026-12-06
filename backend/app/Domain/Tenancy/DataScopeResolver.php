@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Tenancy;
 
 use App\Models\AdAccount;
+use App\Models\CatalogProduct;
 use App\Models\DataPermissionScope;
 use App\Models\Scopes\TenantScope;
 use App\Models\Store;
@@ -197,6 +198,130 @@ class DataScopeResolver
         }
 
         return true;
+    }
+
+    public function allowsAdAccountId(User $user, int $adAccountId): bool
+    {
+        $adAccount = $this->withoutAdDataScope(
+            static fn (): ?AdAccount => AdAccount::query()->find($adAccountId),
+        );
+
+        if (! $adAccount instanceof AdAccount) {
+            return false;
+        }
+
+        return $this->allowsAdAccount($user, $adAccount);
+    }
+
+    public function allowsCatalogProduct(User $user, CatalogProduct $product): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $product->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->resolveForUser($user, (int) $product->tenant_id);
+
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if (
+            $scope->platformIds === []
+            && $scope->storeIds === []
+            && $scope->adAccountIds === []
+            && $scope->skuList === []
+        ) {
+            return false;
+        }
+
+        if ($scope->skuList !== [] && ! in_array($product->sku, $scope->skuList, true)) {
+            return false;
+        }
+
+        if ($scope->storeIds !== [] && ! in_array((int) $product->store_id, $scope->storeIds, true)) {
+            return false;
+        }
+
+        if ($scope->platformIds !== []) {
+            $storeMatchesPlatform = $this->withoutAdDataScope(static fn (): bool => Store::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $product->tenant_id)
+                ->where('id', $product->store_id)
+                ->whereIn('platform_id', $scope->platformIds)
+                ->exists());
+
+            if (! $storeMatchesPlatform) {
+                return false;
+            }
+        }
+
+        if ($scope->adAccountIds !== []) {
+            $accountMatchesStore = $this->withoutAdDataScope(static fn (): bool => AdAccount::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $product->tenant_id)
+                ->where('store_id', $product->store_id)
+                ->whereIn('id', $scope->adAccountIds)
+                ->exists());
+
+            if (! $accountMatchesStore) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<int>|null
+     */
+    public function allowedAdAccountIds(User $user, ?int $tenantId = null): ?array
+    {
+        if ($user->is_platform_admin) {
+            return null;
+        }
+
+        $effectiveTenantId = $tenantId
+            ?? $this->tenantContext->tenantId()
+            ?? ($user->tenant_id !== null ? (int) $user->tenant_id : null);
+
+        if ($effectiveTenantId === null) {
+            return [];
+        }
+
+        $scope = $this->resolveForUser($user, $effectiveTenantId);
+
+        if ($scope->isAll()) {
+            return null;
+        }
+
+        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+            return [];
+        }
+
+        return $this->withoutAdDataScope(static function () use ($effectiveTenantId, $scope): array {
+            $query = AdAccount::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $effectiveTenantId);
+
+            if ($scope->platformIds !== []) {
+                $query->whereIn('platform_id', $scope->platformIds);
+            }
+
+            if ($scope->storeIds !== []) {
+                $query->whereIn('store_id', $scope->storeIds);
+            }
+
+            if ($scope->adAccountIds !== []) {
+                $query->whereIn('id', $scope->adAccountIds);
+            }
+
+            return $query->orderBy('id')
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+        });
     }
 
     /**
