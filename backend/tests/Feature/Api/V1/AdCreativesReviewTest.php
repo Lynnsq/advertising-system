@@ -76,10 +76,6 @@ class AdCreativesReviewTest extends TestCase
 
     public function test_creatives_crud_dss_display_enum_multitenancy_and_ad_data_scope(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
-        $analystHeaders = $this->authHeaders($this->acmeAnalyst);
-
         // Create dss_display creative without Phase 5 endpoints
         $dssCreate = $this->postJson('/api/v1/ads/creatives', [
             'ad_account_id' => $this->acc1001->id,
@@ -96,7 +92,7 @@ class AdCreativesReviewTest extends TestCase
                 'file_size_kb' => 120,
                 'format' => 'png',
             ],
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $dssCreate->assertStatus(201)
             ->assertJsonPath('data.creative_type', 'dss_display')
@@ -106,17 +102,17 @@ class AdCreativesReviewTest extends TestCase
         $dssId = (int) $dssCreate->json('data.id');
 
         // Read, update, delete on own creative
-        $this->getJson("/api/v1/ads/creatives/{$dssId}", $opHeaders)
+        $this->getJson("/api/v1/ads/creatives/{$dssId}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(200)
             ->assertJsonPath('data.id', $dssId);
 
         $this->putJson("/api/v1/ads/creatives/{$dssId}", [
             'name' => 'DSS Display Updated',
-        ], $opHeaders)
+        ], $this->authHeaders($this->acmeOperator))
             ->assertStatus(200)
             ->assertJsonPath('data.name', 'DSS Display Updated');
 
-        $this->deleteJson("/api/v1/ads/creatives/{$dssId}", [], $opHeaders)
+        $this->deleteJson("/api/v1/ads/creatives/{$dssId}", [], $this->authHeaders($this->acmeOperator))
             ->assertStatus(200);
 
         // Seeded 1P creative (WM-ACC-1003) and Nova creative isolation
@@ -131,7 +127,7 @@ class AdCreativesReviewTest extends TestCase
             ->firstOrFail();
 
         // Operator (restricted to WM-ACC-1001) gets 40301 on 1P creative and cannot create on WM-ACC-1003
-        $this->getJson("/api/v1/ads/creatives/{$onePCreative->id}", $opHeaders)
+        $this->getJson("/api/v1/ads/creatives/{$onePCreative->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
@@ -139,22 +135,22 @@ class AdCreativesReviewTest extends TestCase
             'ad_account_id' => $this->acc1003->id,
             'creative_type' => 'sb_banner',
             'name' => 'Out-of-scope 1P Attempt',
-        ], $opHeaders)
+        ], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $opListIds = collect($this->getJson('/api/v1/ads/creatives', $opHeaders)->assertStatus(200)->json('data.items'))
+        $opListIds = collect($this->getJson('/api/v1/ads/creatives', $this->authHeaders($this->acmeOperator))->assertStatus(200)->json('data.items'))
             ->pluck('id')->all();
         $this->assertNotContains($onePCreative->id, $opListIds);
         $this->assertNotContains($novaCreative->id, $opListIds);
 
         // Cross-tenant access -> 40401
-        $this->getJson("/api/v1/ads/creatives/{$novaCreative->id}", $adminHeaders)
+        $this->getJson("/api/v1/ads/creatives/{$novaCreative->id}", $this->authHeaders($this->acmeAdmin))
             ->assertStatus(404)
             ->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Analyst can list/view (200) but gets 40301 on create/update/delete/submit/mock-review
-        $this->getJson('/api/v1/ads/creatives', $analystHeaders)->assertStatus(200);
+        $this->getJson('/api/v1/ads/creatives', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
 
         $draftCreative = AdCreative::withoutGlobalScopes()
             ->where('tenant_id', $this->acme->id)
@@ -165,15 +161,15 @@ class AdCreativesReviewTest extends TestCase
             'ad_account_id' => $this->acc1001->id,
             'creative_type' => 'sb_banner',
             'name' => 'Analyst Denied',
-        ], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->putJson("/api/v1/ads/creatives/{$draftCreative->id}", ['name' => 'Denied'], $analystHeaders)
+        $this->putJson("/api/v1/ads/creatives/{$draftCreative->id}", ['name' => 'Denied'], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->deleteJson("/api/v1/ads/creatives/{$draftCreative->id}", [], $analystHeaders)
+        $this->deleteJson("/api/v1/ads/creatives/{$draftCreative->id}", [], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->postJson("/api/v1/ads/creatives/{$draftCreative->id}/submit", [], $analystHeaders)
+        $this->postJson("/api/v1/ads/creatives/{$draftCreative->id}/submit", [], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         $pendingCreative = AdCreative::withoutGlobalScopes()
@@ -181,15 +177,12 @@ class AdCreativesReviewTest extends TestCase
             ->where('seed_key', 'seed-creative-acme-sv-pending')
             ->firstOrFail();
 
-        $this->postJson("/api/v1/ads/creatives/{$pendingCreative->id}/mock-review", ['decision' => 'approved'], $analystHeaders)
+        $this->postJson("/api/v1/ads/creatives/{$pendingCreative->id}/mock-review", ['decision' => 'approved'], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
     }
 
     public function test_pre_submission_spec_validation_blocks_invalid_sb_banner_and_sv_video(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
-
         $cmpSb = AdCampaign::withoutGlobalScopes()->where('external_id', 'CMP-ACME-1003')->firstOrFail();
         $cmpSv = AdCampaign::withoutGlobalScopes()->where('external_id', 'CMP-ACME-1005')->firstOrFail();
 
@@ -210,7 +203,7 @@ class AdCreativesReviewTest extends TestCase
                 'file_size_kb' => 420,
                 'format' => 'png',
             ],
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $badSbRes->assertStatus(201)
             ->assertJsonPath('data.review_status', 'draft')
@@ -226,7 +219,7 @@ class AdCreativesReviewTest extends TestCase
         $badSbId = (int) $badSbRes->json('data.id');
 
         // Submit blocked with 422 (40001)
-        $this->postJson("/api/v1/ads/creatives/{$badSbId}/submit", [], $opHeaders)
+        $this->postJson("/api/v1/ads/creatives/{$badSbId}/submit", [], $this->authHeaders($this->acmeOperator))
             ->assertStatus(422)
             ->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
 
@@ -250,7 +243,7 @@ class AdCreativesReviewTest extends TestCase
                 'file_size_kb' => 8000,
                 'format' => 'mp4',
             ],
-        ], $adminHeaders);
+        ], $this->authHeaders($this->acmeAdmin));
 
         $badSvShort->assertStatus(201)
             ->assertJsonPath('data.spec_valid', false);
@@ -262,7 +255,7 @@ class AdCreativesReviewTest extends TestCase
 
         $badSvId = (int) $badSvShort->json('data.id');
 
-        $this->postJson("/api/v1/ads/creatives/{$badSvId}/submit", [], $adminHeaders)
+        $this->postJson("/api/v1/ads/creatives/{$badSvId}/submit", [], $this->authHeaders($this->acmeAdmin))
             ->assertStatus(422)
             ->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
 
@@ -275,11 +268,11 @@ class AdCreativesReviewTest extends TestCase
                 'file_size_kb' => 15000,
                 'format' => 'mp4',
             ],
-        ], $adminHeaders)
+        ], $this->authHeaders($this->acmeAdmin))
             ->assertStatus(200)
             ->assertJsonPath('data.spec_valid', false);
 
-        $this->postJson("/api/v1/ads/creatives/{$badSvId}/submit", [], $adminHeaders)
+        $this->postJson("/api/v1/ads/creatives/{$badSvId}/submit", [], $this->authHeaders($this->acmeAdmin))
             ->assertStatus(422)
             ->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
     }
@@ -428,6 +421,7 @@ class AdCreativesReviewTest extends TestCase
     private function authHeaders(User $user, ?int $tenantId = null): array
     {
         $this->app['auth']->forgetGuards();
+        app(TenantContext::class)->reset();
 
         if (! isset($this->tokenCache[$user->id])) {
             $this->tokenCache[$user->id] = $user->createToken('creatives-feature-test')->plainTextToken;

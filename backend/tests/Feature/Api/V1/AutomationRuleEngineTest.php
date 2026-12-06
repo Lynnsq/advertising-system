@@ -86,12 +86,8 @@ class AutomationRuleEngineTest extends TestCase
 
     public function test_automation_rule_crud_validation_permissions_and_scope_isolation(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
-        $analystHeaders = $this->authHeaders($this->acmeAnalyst);
-
         // Operator sees only WM-ACC-1001 rules (3 of 4 Acme rules), never WM-ACC-1003 or Nova
-        $opList = $this->getJson('/api/v1/automation/rules?per_page=50', $opHeaders)->assertStatus(200);
+        $opList = $this->getJson('/api/v1/automation/rules?per_page=50', $this->authHeaders($this->acmeOperator))->assertStatus(200);
         $this->assertSame(3, (int) $opList->json('data.pagination.total'));
 
         $onePRule = AutomationRule::withoutGlobalScopes()->where('seed_key', 'seed-rule-acme-item-1p')->firstOrFail();
@@ -100,8 +96,8 @@ class AutomationRuleEngineTest extends TestCase
         $novaRun = AutomationRuleRun::withoutGlobalScopes()->where('seed_key', 'seed-run-nova-completed')->firstOrFail();
 
         // Operator cannot access WM-ACC-1003 rule/run -> 40301
-        $this->getJson("/api/v1/automation/rules/{$onePRule->id}", $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->getJson("/api/v1/automation/rule-runs/{$onePRun->id}", $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->getJson("/api/v1/automation/rules/{$onePRule->id}", $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->getJson("/api/v1/automation/rule-runs/{$onePRun->id}", $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         // Operator cannot create rule with empty scope_filter or out-of-scope account -> 40301
         $this->postJson('/api/v1/automation/rules', [
@@ -110,7 +106,7 @@ class AutomationRuleEngineTest extends TestCase
             'conditions' => ['logic' => 'and', 'items' => [['metric' => 'acos', 'operator' => 'gt', 'value' => 30]]],
             'actions' => [['type' => 'adjust_bid_pct', 'value' => -10]],
             'execution_mode' => 'dry_run',
-        ], $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         $this->postJson('/api/v1/automation/rules', [
             'name' => 'Out Of Scope 1P Rule',
@@ -119,11 +115,11 @@ class AutomationRuleEngineTest extends TestCase
             'conditions' => ['logic' => 'and', 'items' => [['metric' => 'acos', 'operator' => 'gt', 'value' => 30]]],
             'actions' => [['type' => 'adjust_bid_pct', 'value' => -10]],
             'execution_mode' => 'dry_run',
-        ], $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         // Cross-tenant Nova rule & run return 40401
-        $this->getJson("/api/v1/automation/rules/{$novaRule->id}", $adminHeaders)->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
-        $this->getJson("/api/v1/automation/rule-runs/{$novaRun->id}", $adminHeaders)->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
+        $this->getJson("/api/v1/automation/rules/{$novaRule->id}", $this->authHeaders($this->acmeAdmin))->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
+        $this->getJson("/api/v1/automation/rule-runs/{$novaRun->id}", $this->authHeaders($this->acmeAdmin))->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Validation errors (invalid cron, incompatible entity/action) -> 422 / 40001
         $this->postJson('/api/v1/automation/rules', [
@@ -134,7 +130,7 @@ class AutomationRuleEngineTest extends TestCase
             'actions' => [['type' => 'adjust_budget_pct', 'value' => 10]],
             'execution_mode' => 'dry_run',
             'schedule_cron' => 'not-a-cron',
-        ], $opHeaders)->assertStatus(422)->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(422)->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
 
         // Operator CRUD within acc1001
         $createResp = $this->postJson('/api/v1/automation/rules', [
@@ -152,29 +148,29 @@ class AutomationRuleEngineTest extends TestCase
             'execution_mode' => 'dry_run',
             'schedule_cron' => '0 */2 * * *',
             'cooldown_hours' => 12,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
         $createResp->assertStatus(201)->assertJsonPath('data.name', 'Operator Scoped Bid Guard');
         $ruleId = (int) $createResp->json('data.id');
 
         $this->putJson("/api/v1/automation/rules/{$ruleId}", [
             'name' => 'Operator Scoped Bid Guard v2',
             'is_enabled' => false,
-        ], $opHeaders)->assertStatus(200)
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(200)
             ->assertJsonPath('data.name', 'Operator Scoped Bid Guard v2')
             ->assertJsonPath('data.is_enabled', false);
 
         // Analyst can list US-scoped rules/runs, blocked on mutations -> 40301
-        $this->getJson('/api/v1/automation/rules', $analystHeaders)->assertStatus(200);
-        $this->getJson('/api/v1/automation/rule-runs', $analystHeaders)->assertStatus(200);
-        $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->getJson('/api/v1/automation/rules', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
+        $this->getJson('/api/v1/automation/rule-runs', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
+        $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         $pendingSeedRun = AutomationRuleRun::withoutGlobalScopes()->where('seed_key', 'seed-run-acme-pending-approval')->firstOrFail();
-        $this->postJson("/api/v1/automation/rule-runs/{$pendingSeedRun->id}/approve", [], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->postJson("/api/v1/automation/rule-runs/{$pendingSeedRun->id}/reject", [], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->postJson("/api/v1/automation/rule-runs/{$pendingSeedRun->id}/approve", [], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->postJson("/api/v1/automation/rule-runs/{$pendingSeedRun->id}/reject", [], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->deleteJson("/api/v1/automation/rules/{$ruleId}", [], $opHeaders)->assertStatus(200);
-        $this->getJson("/api/v1/automation/rules/{$ruleId}", $opHeaders)->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
+        $this->deleteJson("/api/v1/automation/rules/{$ruleId}", [], $this->authHeaders($this->acmeOperator))->assertStatus(200);
+        $this->getJson("/api/v1/automation/rules/{$ruleId}", $this->authHeaders($this->acmeOperator))->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Superadmin without X-Tenant-Id -> 40001
         $this->getJson('/api/v1/automation/rules', $this->authHeaders($this->superAdmin))
@@ -184,7 +180,6 @@ class AutomationRuleEngineTest extends TestCase
 
     public function test_dry_run_evaluates_bcmath_metrics_and_floors_without_mutating_entities(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
         $kw06 = AdKeyword::withoutGlobalScopes()->where('external_id', 'KW-ACME-06')->firstOrFail();
         $this->assertSame('0.7800', (string) $kw06->bid);
 
@@ -204,12 +199,12 @@ class AutomationRuleEngineTest extends TestCase
             'actions' => [['type' => 'adjust_bid_pct', 'value' => -80]],
             'execution_mode' => 'dry_run',
             'cooldown_hours' => 24,
-        ], $opHeaders)->assertStatus(201);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(201);
 
         $ruleId = (int) $ruleResp->json('data.id');
         $auditBefore = AuditLog::withoutGlobalScope(AuditLogScope::class)->where('action', 'automation_rule_execute')->count();
 
-        $dryResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $opHeaders);
+        $dryResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $this->authHeaders($this->acmeOperator));
         $dryResp->assertStatus(200)
             ->assertJsonPath('data.run_mode', 'dry_run')
             ->assertJsonPath('data.status', 'previewed')
@@ -230,7 +225,6 @@ class AutomationRuleEngineTest extends TestCase
 
     public function test_approval_mode_approve_reject_and_40901_conflicts(): void
     {
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
         $caCamp = AdCampaign::withoutGlobalScopes()->where('external_id', 'CMP-ACME-1008')->firstOrFail();
         $origCaBudget = (string) $caCamp->daily_budget;
 
@@ -247,12 +241,12 @@ class AutomationRuleEngineTest extends TestCase
             'actions' => [['type' => 'adjust_budget_pct', 'value' => 20]],
             'execution_mode' => 'approval',
             'cooldown_hours' => 0,
-        ], $adminHeaders)->assertStatus(201);
+        ], $this->authHeaders($this->acmeAdmin))->assertStatus(201);
 
         $ruleId = (int) $ruleResp->json('data.id');
 
         // 1. Trigger -> pending_approval without mutating campaign
-        $pendingResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $adminHeaders);
+        $pendingResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $this->authHeaders($this->acmeAdmin));
         $pendingResp->assertStatus(200)
             ->assertJsonPath('data.run_mode', 'approval')
             ->assertJsonPath('data.status', 'pending_approval')
@@ -265,24 +259,24 @@ class AutomationRuleEngineTest extends TestCase
         // 2. Reject run -> rejected, campaign untouched, second decision returns 40901
         $rejectResp = $this->postJson("/api/v1/automation/rule-runs/{$runId1}/reject", [
             'decision_note' => 'Holding CAD budget for review',
-        ], $adminHeaders);
+        ], $this->authHeaders($this->acmeAdmin));
         $rejectResp->assertStatus(200)
             ->assertJsonPath('data.status', 'rejected')
             ->assertJsonPath('data.decision_note', 'Holding CAD budget for review')
             ->assertJsonPath('data.decided_by_user_id', $this->acmeAdmin->id);
         $this->assertSame($origCaBudget, (string) $caCamp->fresh()?->daily_budget);
 
-        $this->postJson("/api/v1/automation/rule-runs/{$runId1}/approve", [], $adminHeaders)
+        $this->postJson("/api/v1/automation/rule-runs/{$runId1}/approve", [], $this->authHeaders($this->acmeAdmin))
             ->assertStatus(409)
             ->assertJsonPath('code', ApiResponse::CODE_CONFLICT);
 
         // 3. Re-trigger & Approve -> executes with BCMath, logs AuditLog & AdEventAnnotation, second approve returns 40901
-        $pendingResp2 = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $adminHeaders)->assertStatus(200);
+        $pendingResp2 = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $this->authHeaders($this->acmeAdmin))->assertStatus(200);
         $runId2 = (int) $pendingResp2->json('data.id');
 
         $approveResp = $this->postJson("/api/v1/automation/rule-runs/{$runId2}/approve", [
             'decision_note' => 'Approved Q4 scale',
-        ], $adminHeaders);
+        ], $this->authHeaders($this->acmeAdmin));
         $approveResp->assertStatus(200)
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.executed_count', 2)
@@ -314,14 +308,13 @@ class AutomationRuleEngineTest extends TestCase
                 ->exists(),
         );
 
-        $this->postJson("/api/v1/automation/rule-runs/{$runId2}/reject", [], $adminHeaders)
+        $this->postJson("/api/v1/automation/rule-runs/{$runId2}/reject", [], $this->authHeaders($this->acmeAdmin))
             ->assertStatus(409)
             ->assertJsonPath('code', ApiResponse::CODE_CONFLICT);
     }
 
     public function test_auto_mode_dispatches_automation_queue_executes_and_enforces_cooldown(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
         $kw06 = AdKeyword::withoutGlobalScopes()->where('external_id', 'KW-ACME-06')->firstOrFail();
 
         $ruleResp = $this->postJson('/api/v1/automation/rules', [
@@ -337,7 +330,7 @@ class AutomationRuleEngineTest extends TestCase
             'actions' => [['type' => 'adjust_bid_pct', 'value' => -80]],
             'execution_mode' => 'auto',
             'cooldown_hours' => 24,
-        ], $opHeaders)->assertStatus(201);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(201);
 
         $ruleId = (int) $ruleResp->json('data.id');
 
@@ -345,7 +338,7 @@ class AutomationRuleEngineTest extends TestCase
         $originalQueue = Queue::getFacadeRoot();
         Queue::fake();
 
-        $queuedResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $opHeaders);
+        $queuedResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $this->authHeaders($this->acmeOperator));
         $queuedResp->assertStatus(200)
             ->assertJsonPath('data.run_mode', 'auto')
             ->assertJsonPath('data.status', 'queued');
@@ -368,7 +361,7 @@ class AutomationRuleEngineTest extends TestCase
         $this->assertNotNull(AutomationRule::withoutGlobalScopes()->findOrFail($ruleId)->last_run_at);
 
         // 3. Running dry-run again within 24h cooldown skips all 10 already-executed keywords
-        $cooldownResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $opHeaders);
+        $cooldownResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/dry-run", [], $this->authHeaders($this->acmeOperator));
         $cooldownResp->assertStatus(200)
             ->assertJsonPath('data.matched_count', 10)
             ->assertJsonPath('data.skipped_count', 10)
@@ -379,8 +372,6 @@ class AutomationRuleEngineTest extends TestCase
 
     public function test_search_term_negative_keyword_rule_and_artisan_run_rules_command(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-
         $ruleResp = $this->postJson('/api/v1/automation/rules', [
             'name' => 'Auto Search Term Waste Negation',
             'entity_type' => 'search_term',
@@ -397,11 +388,11 @@ class AutomationRuleEngineTest extends TestCase
             'actions' => [['type' => 'add_negative_keyword', 'match_type' => 'negative_exact', 'level' => 'campaign']],
             'execution_mode' => 'auto',
             'cooldown_hours' => 24,
-        ], $opHeaders)->assertStatus(201);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(201);
 
         $ruleId = (int) $ruleResp->json('data.id');
 
-        $execResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $opHeaders);
+        $execResp = $this->postJson("/api/v1/automation/rules/{$ruleId}/execute", [], $this->authHeaders($this->acmeOperator));
         $execResp->assertStatus(200)
             ->assertJsonPath('data.status', 'completed');
         $this->assertGreaterThanOrEqual(1, (int) $execResp->json('data.executed_count'));
@@ -440,6 +431,7 @@ class AutomationRuleEngineTest extends TestCase
     private function authHeaders(User $user): array
     {
         app('auth')->forgetGuards();
+        app(TenantContext::class)->reset();
 
         if (! isset($this->tokenCache[(int) $user->id])) {
             $this->tokenCache[(int) $user->id] = $user->createToken('automation-rule-engine-test')->plainTextToken;

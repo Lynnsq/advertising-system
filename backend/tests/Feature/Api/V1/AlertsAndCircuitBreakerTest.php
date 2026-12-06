@@ -84,10 +84,6 @@ class AlertsAndCircuitBreakerTest extends TestCase
 
     public function test_alert_rules_and_logs_crud_multitenancy_and_ad_data_scope(): void
     {
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $analystHeaders = $this->authHeaders($this->acmeAnalyst);
-
         // Restricted operator CANNOT create tenant-wide rule (ad_account_id === null) -> 40301
         $this->postJson('/api/v1/alerts/rules', [
             'ad_account_id' => null,
@@ -95,7 +91,7 @@ class AlertsAndCircuitBreakerTest extends TestCase
             'metric_type' => 'burn_rate',
             'severity' => 'critical',
             'threshold_value' => 110,
-        ], $opHeaders)
+        ], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
@@ -105,7 +101,7 @@ class AlertsAndCircuitBreakerTest extends TestCase
             'name' => 'Out-of-Scope 1P Rule',
             'metric_type' => 'cpc_spike',
             'threshold_value' => 30,
-        ], $opHeaders)
+        ], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
@@ -117,7 +113,7 @@ class AlertsAndCircuitBreakerTest extends TestCase
             'severity' => 'warning',
             'threshold_value' => 95,
             'delivery_mode' => 'mock',
-        ], $opHeaders)->assertStatus(201);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(201);
 
         $opRuleId = (int) $createRes->json('data.id');
         $this->assertSame($this->acc1001->id, $createRes->json('data.ad_account_id'));
@@ -154,50 +150,50 @@ class AlertsAndCircuitBreakerTest extends TestCase
             ->firstOrFail();
 
         // Operator index excludes tenant-wide, 1P, and Nova rules/logs
-        $opRuleIds = collect($this->getJson('/api/v1/alerts/rules', $opHeaders)->assertStatus(200)->json('data.items'))
+        $opRuleIds = collect($this->getJson('/api/v1/alerts/rules', $this->authHeaders($this->acmeOperator))->assertStatus(200)->json('data.items'))
             ->pluck('id')->all();
         $this->assertContains($opRuleId, $opRuleIds);
         $this->assertNotContains($tenantWideRule->id, $opRuleIds);
         $this->assertNotContains($onePRule->id, $opRuleIds);
         $this->assertNotContains($novaRule->id, $opRuleIds);
 
-        $opLogIds = collect($this->getJson('/api/v1/alerts/logs', $opHeaders)->assertStatus(200)->json('data.items'))
+        $opLogIds = collect($this->getJson('/api/v1/alerts/logs', $this->authHeaders($this->acmeOperator))->assertStatus(200)->json('data.items'))
             ->pluck('id')->all();
         $this->assertNotContains($tenantWideLog->id, $opLogIds);
         $this->assertNotContains($onePLog->id, $opLogIds);
         $this->assertNotContains($novaLog->id, $opLogIds);
 
         // Operator gets 40301 on tenant-wide & 1P rules and logs; 40401 on cross-tenant
-        $this->getJson("/api/v1/alerts/rules/{$tenantWideRule->id}", $opHeaders)
+        $this->getJson("/api/v1/alerts/rules/{$tenantWideRule->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->getJson("/api/v1/alerts/rules/{$onePRule->id}", $opHeaders)
+        $this->getJson("/api/v1/alerts/rules/{$onePRule->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->getJson("/api/v1/alerts/logs/{$tenantWideLog->id}", $opHeaders)
+        $this->getJson("/api/v1/alerts/logs/{$tenantWideLog->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->getJson("/api/v1/alerts/logs/{$onePLog->id}", $opHeaders)
+        $this->getJson("/api/v1/alerts/logs/{$onePLog->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->getJson("/api/v1/alerts/rules/{$novaRule->id}", $adminHeaders)
+        $this->getJson("/api/v1/alerts/rules/{$novaRule->id}", $this->authHeaders($this->acmeAdmin))
             ->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
-        $this->getJson("/api/v1/alerts/logs/{$novaLog->id}", $adminHeaders)
+        $this->getJson("/api/v1/alerts/logs/{$novaLog->id}", $this->authHeaders($this->acmeAdmin))
             ->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Admin CAN access tenant-wide and 1P rules & delete operator rule
-        $this->getJson("/api/v1/alerts/rules/{$tenantWideRule->id}", $adminHeaders)->assertStatus(200);
-        $this->deleteJson("/api/v1/alerts/rules/{$opRuleId}", [], $adminHeaders)->assertStatus(200);
+        $this->getJson("/api/v1/alerts/rules/{$tenantWideRule->id}", $this->authHeaders($this->acmeAdmin))->assertStatus(200);
+        $this->deleteJson("/api/v1/alerts/rules/{$opRuleId}", [], $this->authHeaders($this->acmeAdmin))->assertStatus(200);
 
         // Analyst can view logs/rules (200) but gets 40301 on writes/test/evaluate
-        $this->getJson('/api/v1/alerts/rules', $analystHeaders)->assertStatus(200);
-        $this->getJson('/api/v1/alerts/logs', $analystHeaders)->assertStatus(200);
+        $this->getJson('/api/v1/alerts/rules', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
+        $this->getJson('/api/v1/alerts/logs', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
         $this->postJson('/api/v1/alerts/rules', [
             'ad_account_id' => $this->acc1001->id,
             'name' => 'Analyst Denied',
             'metric_type' => 'burn_rate',
             'threshold_value' => 100,
-        ], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->postJson('/api/v1/alerts/test-dingtalk', ['delivery_mode' => 'mock'], $analystHeaders)
+        ], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        $this->postJson('/api/v1/alerts/test-dingtalk', ['delivery_mode' => 'mock'], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
-        $this->postJson('/api/v1/alerts/evaluate', ['dry_run' => true], $analystHeaders)
+        $this->postJson('/api/v1/alerts/evaluate', ['dry_run' => true], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
     }
 
@@ -623,6 +619,7 @@ class AlertsAndCircuitBreakerTest extends TestCase
     private function authHeaders(User $user, ?int $tenantId = null): array
     {
         $this->app['auth']->forgetGuards();
+        app(TenantContext::class)->reset();
 
         if (! isset($this->tokenCache[$user->id])) {
             $this->tokenCache[$user->id] = $user->createToken('alerts-feature-test')->plainTextToken;

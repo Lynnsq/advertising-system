@@ -223,9 +223,6 @@ class DaypartingScheduleTest extends TestCase
 
     public function test_dayparting_multitenancy_and_ad_data_scope_isolation(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $analystHeaders = $this->authHeaders($this->acmeAnalyst);
-
         // Seeded 1P schedule (WM-ACC-1003) and Nova schedule
         $onePSchedule = DaypartingSchedule::withoutGlobalScopes()
             ->where('tenant_id', $this->acme->id)
@@ -240,15 +237,15 @@ class DaypartingScheduleTest extends TestCase
         $cmp1006 = AdCampaign::withoutGlobalScopes()->where('external_id', 'CMP-ACME-1006')->firstOrFail();
 
         // Operator (restricted to WM-ACC-1001) cannot view, update, apply, or delete 1P schedule -> 40301
-        $this->getJson("/api/v1/automation/dayparting/{$onePSchedule->id}", $opHeaders)
+        $this->getJson("/api/v1/automation/dayparting/{$onePSchedule->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->putJson("/api/v1/automation/dayparting/{$onePSchedule->id}", ['is_enabled' => true], $opHeaders)
+        $this->putJson("/api/v1/automation/dayparting/{$onePSchedule->id}", ['is_enabled' => true], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
-        $this->postJson("/api/v1/automation/dayparting/{$onePSchedule->id}/apply", ['dry_run' => true], $opHeaders)
+        $this->postJson("/api/v1/automation/dayparting/{$onePSchedule->id}/apply", ['dry_run' => true], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
@@ -258,23 +255,23 @@ class DaypartingScheduleTest extends TestCase
             'timezone' => 'America/Los_Angeles',
             'mode' => 'budget_pacing',
             'hourly_matrix' => $this->buildUniformMatrix('1.0000'),
-        ], $opHeaders)
+        ], $this->authHeaders($this->acmeOperator))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         // Operator index does not leak 1P or Nova schedules
-        $opIndex = $this->getJson('/api/v1/automation/dayparting', $opHeaders)->assertStatus(200);
+        $opIndex = $this->getJson('/api/v1/automation/dayparting', $this->authHeaders($this->acmeOperator))->assertStatus(200);
         $opIds = collect($opIndex->json('data.items'))->pluck('id')->all();
         $this->assertNotContains($onePSchedule->id, $opIds);
         $this->assertNotContains($novaSchedule->id, $opIds);
 
         // Cross-tenant access -> 40401
-        $this->getJson("/api/v1/automation/dayparting/{$novaSchedule->id}", $opHeaders)
+        $this->getJson("/api/v1/automation/dayparting/{$novaSchedule->id}", $this->authHeaders($this->acmeOperator))
             ->assertStatus(404)
             ->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Analyst can view in-scope schedules, but gets 40301 on create/update/delete/apply
-        $this->getJson('/api/v1/automation/dayparting', $analystHeaders)->assertStatus(200);
+        $this->getJson('/api/v1/automation/dayparting', $this->authHeaders($this->acmeAnalyst))->assertStatus(200);
 
         $cmp1001 = AdCampaign::withoutGlobalScopes()->where('external_id', 'CMP-ACME-1001')->firstOrFail();
         $this->postJson('/api/v1/automation/dayparting', [
@@ -282,7 +279,7 @@ class DaypartingScheduleTest extends TestCase
             'timezone' => 'America/Los_Angeles',
             'mode' => 'budget_pacing',
             'hourly_matrix' => $this->buildUniformMatrix('1.0000'),
-        ], $analystHeaders)
+        ], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
@@ -291,7 +288,7 @@ class DaypartingScheduleTest extends TestCase
             ->where('seed_key', 'seed-dayparting-acme-1001-bid')
             ->firstOrFail();
 
-        $this->postJson("/api/v1/automation/dayparting/{$acme1001Sched->id}/apply", ['dry_run' => true], $analystHeaders)
+        $this->postJson("/api/v1/automation/dayparting/{$acme1001Sched->id}/apply", ['dry_run' => true], $this->authHeaders($this->acmeAnalyst))
             ->assertStatus(403)
             ->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
     }
@@ -547,6 +544,7 @@ class DaypartingScheduleTest extends TestCase
     private function authHeaders(User $user, ?int $tenantId = null): array
     {
         $this->app['auth']->forgetGuards();
+        app(TenantContext::class)->reset();
 
         if (! isset($this->tokenCache[$user->id])) {
             $this->tokenCache[$user->id] = $user->createToken('dayparting-feature-test')->plainTextToken;

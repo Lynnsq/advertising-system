@@ -81,14 +81,11 @@ class BuyBoxGuardTest extends TestCase
 
     public function test_stockout_and_lost_buy_box_auto_pause_record_audit_and_dashboard_annotations(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $adminHeaders = $this->authHeaders($this->acmeAdmin);
-
         $prod1001 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1001')->firstOrFail();
         $prod1002 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1002')->firstOrFail();
 
         // Catalog index exposes active_ad_items_count & guard_paused_ad_items_count
-        $listResp = $this->getJson('/api/v1/catalog/products?per_page=50', $opHeaders)->assertStatus(200);
+        $listResp = $this->getJson('/api/v1/catalog/products?per_page=50', $this->authHeaders($this->acmeOperator))->assertStatus(200);
         $row1001 = collect((array) $listResp->json('data.items'))->firstWhere('id', $prod1001->id);
         $this->assertNotNull($row1001);
         $this->assertSame(3, $row1001['active_ad_items_count']);
@@ -99,7 +96,7 @@ class BuyBoxGuardTest extends TestCase
             'stock_status' => 'out_of_stock',
             'inventory_qty' => 0,
             'run_guard_now' => true,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $stockoutResp->assertStatus(200)
             ->assertJsonPath('code', ApiResponse::CODE_OK)
@@ -143,7 +140,7 @@ class BuyBoxGuardTest extends TestCase
         $lostBbResp = $this->patchJson("/api/v1/catalog/products/{$prod1002->id}/guard", [
             'has_buy_box' => false,
             'run_guard_now' => true,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $lostBbResp->assertStatus(200)
             ->assertJsonPath('data.has_buy_box', false)
@@ -162,7 +159,7 @@ class BuyBoxGuardTest extends TestCase
 
         $trendsResp = $this->getJson(
             "/api/v1/dashboard/trends?date_from={$today}&date_to={$today}&granularity=day&event_types=stockout,lost_buy_box",
-            $adminHeaders,
+            $this->authHeaders($this->acmeAdmin),
         );
         $trendsResp->assertStatus(200);
         $titles = collect((array) $trendsResp->json('data.annotations'))->pluck('title')->all();
@@ -172,8 +169,6 @@ class BuyBoxGuardTest extends TestCase
 
     public function test_recovery_only_resumes_guard_paused_items_and_preserves_manual_pauses(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-
         $prod1001 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1001')->firstOrFail();
         $item01 = AdItem::withoutGlobalScopes()->where('external_id', 'ITEM-ACME-01')->firstOrFail();
         $item05 = AdItem::withoutGlobalScopes()->where('external_id', 'ITEM-ACME-05')->firstOrFail();
@@ -184,7 +179,7 @@ class BuyBoxGuardTest extends TestCase
             'field' => 'status',
             'value' => 'paused',
             'idempotency_key' => (string) Str::uuid(),
-        ], $opHeaders)->assertStatus(200)
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(200)
             ->assertJsonPath('data.status', 'paused')
             ->assertJsonPath('data.paused_by_guard', false);
 
@@ -193,7 +188,7 @@ class BuyBoxGuardTest extends TestCase
             'stock_status' => 'out_of_stock',
             'inventory_qty' => 0,
             'run_guard_now' => true,
-        ], $opHeaders)->assertStatus(200)
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(200)
             ->assertJsonPath('data.guard_execution.paused_ad_items', 2);
 
         $this->assertFalse((bool) $item01->fresh()?->paused_by_guard);
@@ -205,7 +200,7 @@ class BuyBoxGuardTest extends TestCase
             'ids' => [$item05->id],
             'action' => 'pause',
             'idempotency_key' => (string) Str::uuid(),
-        ], $opHeaders)->assertStatus(200);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(200);
         $this->assertFalse((bool) $item05->fresh()?->paused_by_guard);
 
         // Restore WM-ITEM-1001 stock & Buy Box -> ONLY ITEM-ACME-08 (paused_by_guard=true) resumes; ITEM-ACME-01 & 05 stay paused!
@@ -214,7 +209,7 @@ class BuyBoxGuardTest extends TestCase
             'has_buy_box' => true,
             'inventory_qty' => 150,
             'run_guard_now' => true,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $restoreResp->assertStatus(200)
             ->assertJsonPath('data.guard_execution.restored_ad_items', 1)
@@ -235,7 +230,7 @@ class BuyBoxGuardTest extends TestCase
 
         $trendsResp = $this->getJson(
             "/api/v1/dashboard/trends?date_from={$today}&date_to={$today}&granularity=day&event_types=rule_executed",
-            $opHeaders,
+            $this->authHeaders($this->acmeOperator),
         );
         $trendsResp->assertStatus(200);
         $titles = collect((array) $trendsResp->json('data.annotations'))->pluck('title')->all();
@@ -244,8 +239,6 @@ class BuyBoxGuardTest extends TestCase
 
     public function test_disabled_guard_and_dry_run_patrol_leave_ad_items_untouched(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-
         $prod1001 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1001')->firstOrFail();
         $prod1002 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1002')->firstOrFail();
 
@@ -254,12 +247,12 @@ class BuyBoxGuardTest extends TestCase
             'auto_pause_on_stockout' => false,
             'stock_status' => 'out_of_stock',
             'inventory_qty' => 0,
-        ], $opHeaders)->assertStatus(200);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(200);
 
         $disabledPatrol = $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'product_ids' => [$prod1002->id],
             'dry_run' => false,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
         $disabledPatrol->assertStatus(200)
             ->assertJsonPath('data.paused_ad_items', 0)
             ->assertJsonPath('data.outcomes.0.action', 'skipped')
@@ -273,7 +266,7 @@ class BuyBoxGuardTest extends TestCase
         $dryPatrol = $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'product_ids' => [$prod1001->id],
             'dry_run' => true,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
 
         $dryPatrol->assertStatus(200)
             ->assertJsonPath('data.dry_run', true)
@@ -291,42 +284,48 @@ class BuyBoxGuardTest extends TestCase
 
     public function test_patrol_multi_tenant_data_scope_rbac_and_artisan_command(): void
     {
-        $opHeaders = $this->authHeaders($this->acmeOperator);
-        $analystHeaders = $this->authHeaders($this->acmeAnalyst);
-
         $prod1004 = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-1004')->firstOrFail();
         $prodUs1p = CatalogProduct::withoutGlobalScopes()->where('item_id', 'WM-ITEM-2001')->firstOrFail();
         $novaProd = CatalogProduct::withoutGlobalScopes()->where('item_id', 'NOVA-ITEM-4001')->firstOrFail();
 
-        // Cross-tenant product -> 40401
+        // Cross-tenant product -> 40401 (both directions)
         $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'product_ids' => [$novaProd->id],
             'dry_run' => false,
-        ], $opHeaders)->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
+
+        $this->postJson('/api/v1/catalog/products/guard/patrol', [
+            'product_ids' => [$prod1004->id],
+            'dry_run' => false,
+        ], $this->authHeaders($this->novaAdmin))->assertStatus(404)->assertJsonPath('code', ApiResponse::CODE_NOT_FOUND);
 
         // Out-of-scope store or product (WM-US-1P-01) -> 40301 for operator
         $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'store_id' => $this->wmUs1p->id,
             'dry_run' => true,
-        ], $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'product_ids' => [$prodUs1p->id],
             'dry_run' => true,
-        ], $opHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeOperator))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         // Analyst cannot execute patrol or guard mutations -> 40301
         $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'store_id' => $this->wmUs3p->id,
             'dry_run' => false,
-        ], $analystHeaders)->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+        ], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
+
+        $this->patchJson("/api/v1/catalog/products/{$prod1004->id}/guard", [
+            'auto_pause_on_stockout' => false,
+        ], $this->authHeaders($this->acmeAnalyst))->assertStatus(403)->assertJsonPath('code', ApiResponse::CODE_FORBIDDEN);
 
         // WM-ITEM-1004 is in WM-US-3P-01, but its AdItems belong to WM-ACC-1002 (outside operator's acc1001 scope)
         $prod1004->forceFill(['has_buy_box' => false])->save();
         $opPatrol = $this->postJson('/api/v1/catalog/products/guard/patrol', [
             'product_ids' => [$prod1004->id],
             'dry_run' => false,
-        ], $opHeaders);
+        ], $this->authHeaders($this->acmeOperator));
         $opPatrol->assertStatus(200)->assertJsonPath('data.paused_ad_items', 0);
         $this->assertSame(
             2,
@@ -355,6 +354,7 @@ class BuyBoxGuardTest extends TestCase
     private function authHeaders(User $user): array
     {
         app('auth')->forgetGuards();
+        app(TenantContext::class)->reset();
 
         if (! isset($this->tokenCache[(int) $user->id])) {
             $this->tokenCache[(int) $user->id] = $user->createToken('buybox-guard-test')->plainTextToken;
