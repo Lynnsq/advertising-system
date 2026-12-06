@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToTenant;
+use App\Models\Concerns\HasAdDataScope;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class AdPlacementDailyMetric extends Model
+{
+    use BelongsToTenant, HasAdDataScope;
+
+    /**
+     * @var list<string>
+     */
+    protected $fillable = [
+        'tenant_id',
+        'account_id',
+        'campaign_id',
+        'metric_date',
+        'placement_type',
+        'device_type',
+        'currency',
+        'impressions',
+        'clicks',
+        'spend',
+        'advertised_sales_3d',
+        'other_sales_3d',
+        'sales_3d',
+        'orders_3d',
+        'advertised_sales_14d',
+        'other_sales_14d',
+        'sales_14d',
+        'orders_14d',
+        'advertised_sales_30d',
+        'other_sales_30d',
+        'sales_30d',
+        'orders_30d',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'tenant_id' => 'integer',
+            'account_id' => 'integer',
+            'campaign_id' => 'integer',
+            'metric_date' => 'date',
+            'impressions' => 'integer',
+            'clicks' => 'integer',
+            'spend' => 'decimal:2',
+            'advertised_sales_3d' => 'decimal:2',
+            'other_sales_3d' => 'decimal:2',
+            'sales_3d' => 'decimal:2',
+            'orders_3d' => 'integer',
+            'advertised_sales_14d' => 'decimal:2',
+            'other_sales_14d' => 'decimal:2',
+            'sales_14d' => 'decimal:2',
+            'orders_14d' => 'integer',
+            'advertised_sales_30d' => 'decimal:2',
+            'other_sales_30d' => 'decimal:2',
+            'sales_30d' => 'decimal:2',
+            'orders_30d' => 'integer',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function adDataScopeColumns(): array
+    {
+        return [
+            'ad_account_id' => 'account_id',
+            'campaign_id' => 'campaign_id',
+        ];
+    }
+
+    /**
+     * @return BelongsTo<AdAccount, $this>
+     */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(AdAccount::class, 'account_id');
+    }
+
+    /**
+     * @return BelongsTo<AdAccount, $this>
+     */
+    public function adAccount(): BelongsTo
+    {
+        return $this->belongsTo(AdAccount::class, 'account_id');
+    }
+
+    /**
+     * @return BelongsTo<AdCampaign, $this>
+     */
+    public function campaign(): BelongsTo
+    {
+        return $this->belongsTo(AdCampaign::class, 'campaign_id');
+    }
+}

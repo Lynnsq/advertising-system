@@ -41,7 +41,13 @@ class AdDataScope implements Scope
             return;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if (
+            $scope->platformIds === []
+            && $scope->storeIds === []
+            && $scope->adAccountIds === []
+            && $scope->skuList === []
+            && $scope->campaignIds === []
+        ) {
             $builder->whereRaw('1 = 0');
 
             return;
@@ -56,21 +62,64 @@ class AdDataScope implements Scope
             $builder->whereIn($model->qualifyColumn($columns['platform_id']), $scope->platformIds);
         }
 
-        if (isset($columns['store_id']) && $scope->storeIds !== []) {
-            $builder->whereIn($model->qualifyColumn($columns['store_id']), $scope->storeIds);
-        }
+        if (isset($columns['ad_account_id'])) {
+            $accountCol = $model->qualifyColumn($columns['ad_account_id']);
 
-        if ($scope->adAccountIds !== []) {
-            if (isset($columns['ad_account_id'])) {
-                $builder->whereIn($model->qualifyColumn($columns['ad_account_id']), $scope->adAccountIds);
-            } elseif ($model instanceof Store && $scope->storeIds === [] && isset($columns['store_id'])) {
-                $builder->whereIn($model->qualifyColumn($columns['store_id']), function (QueryBuilder $sub) use ($scope): void {
-                    $sub->select('store_id')
+            if ($scope->adAccountIds !== []) {
+                $builder->whereIn($accountCol, $scope->adAccountIds);
+            }
+
+            if (isset($columns['store_id']) && $scope->storeIds !== []) {
+                $builder->whereIn($model->qualifyColumn($columns['store_id']), $scope->storeIds);
+            } elseif (! isset($columns['store_id']) && $scope->storeIds !== []) {
+                $builder->whereIn($accountCol, function (QueryBuilder $sub) use ($scope): void {
+                    $sub->select('id')
                         ->from('ad_accounts')
-                        ->whereIn('id', $scope->adAccountIds)
-                        ->whereNull('deleted_at');
+                        ->whereNull('deleted_at')
+                        ->whereIn('store_id', $scope->storeIds);
                 });
             }
+
+            if (! isset($columns['platform_id']) && $scope->platformIds !== []) {
+                $builder->whereIn($accountCol, function (QueryBuilder $sub) use ($scope): void {
+                    $sub->select('id')
+                        ->from('ad_accounts')
+                        ->whereNull('deleted_at')
+                        ->whereIn('platform_id', $scope->platformIds);
+                });
+            }
+        } elseif (isset($columns['store_id'])) {
+            $storeCol = $model->qualifyColumn($columns['store_id']);
+
+            if ($scope->storeIds !== []) {
+                $builder->whereIn($storeCol, $scope->storeIds);
+            }
+
+            if (! isset($columns['platform_id']) && $scope->platformIds !== []) {
+                $builder->whereIn($storeCol, function (QueryBuilder $sub) use ($scope): void {
+                    $sub->select('id')
+                        ->from('stores')
+                        ->whereNull('deleted_at')
+                        ->whereIn('platform_id', $scope->platformIds);
+                });
+            }
+
+            if ($scope->adAccountIds !== [] && (! $model instanceof Store || $scope->storeIds === [])) {
+                $builder->whereIn($storeCol, function (QueryBuilder $sub) use ($scope): void {
+                    $sub->select('store_id')
+                        ->from('ad_accounts')
+                        ->whereNull('deleted_at')
+                        ->whereIn('id', $scope->adAccountIds);
+                });
+            }
+        }
+
+        if (isset($columns['campaign_id']) && $scope->campaignIds !== []) {
+            $builder->whereIn($model->qualifyColumn($columns['campaign_id']), $scope->campaignIds);
+        }
+
+        if (isset($columns['sku']) && $scope->skuList !== []) {
+            $builder->whereIn($model->qualifyColumn($columns['sku']), $scope->skuList);
         }
     }
 

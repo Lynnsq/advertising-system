@@ -24,6 +24,159 @@ class PermissionSeeder extends Seeder
             'i18n_key' => 'menu.overview',
         ]);
 
+        // Ads Operations group
+        $ads = $this->upsertPermission('ads', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/ads',
+            'component' => null,
+            'icon' => 'ThunderboltOutlined',
+            'sort_order' => 15,
+            'i18n_key' => 'menu.ads',
+        ]);
+
+        $campaignsView = $this->upsertPermission('ads.campaigns.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/campaigns',
+            'component' => 'ads/CampaignsView',
+            'icon' => 'RocketOutlined',
+            'sort_order' => 16,
+            'i18n_key' => 'menu.adCampaigns',
+        ]);
+        $this->upsertPermission('ads.campaigns.manage', [
+            'type' => 'button',
+            'parent_id' => $campaignsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 161,
+            'i18n_key' => 'ads.campaigns.manage',
+        ]);
+        $this->upsertPermission('ads.campaigns.batch', [
+            'type' => 'button',
+            'parent_id' => $campaignsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 162,
+            'i18n_key' => 'ads.campaigns.batch',
+        ]);
+
+        $adGroupsView = $this->upsertPermission('ads.ad_groups.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/ad-groups',
+            'component' => 'ads/AdGroupsView',
+            'icon' => 'GroupOutlined',
+            'sort_order' => 17,
+            'i18n_key' => 'menu.adGroups',
+        ]);
+        $this->upsertPermission('ads.ad_groups.manage', [
+            'type' => 'button',
+            'parent_id' => $adGroupsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 171,
+            'i18n_key' => 'ads.adGroups.manage',
+        ]);
+
+        $itemsView = $this->upsertPermission('ads.items.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/items',
+            'component' => 'ads/ItemsView',
+            'icon' => 'ShoppingOutlined',
+            'sort_order' => 18,
+            'i18n_key' => 'menu.adItems',
+        ]);
+        $this->upsertPermission('ads.items.manage', [
+            'type' => 'button',
+            'parent_id' => $itemsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 181,
+            'i18n_key' => 'ads.items.manage',
+        ]);
+
+        $keywordsView = $this->upsertPermission('ads.keywords.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/keywords',
+            'component' => 'ads/KeywordsView',
+            'icon' => 'TagsOutlined',
+            'sort_order' => 19,
+            'i18n_key' => 'menu.adKeywords',
+        ]);
+        $this->upsertPermission('ads.keywords.manage', [
+            'type' => 'button',
+            'parent_id' => $keywordsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 191,
+            'i18n_key' => 'ads.keywords.manage',
+        ]);
+
+        $negativeKeywordsView = $this->upsertPermission('ads.negative_keywords.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/negative-keywords',
+            'component' => 'ads/NegativeKeywordsView',
+            'icon' => 'StopOutlined',
+            'sort_order' => 192,
+            'i18n_key' => 'menu.adNegativeKeywords',
+        ]);
+        $this->upsertPermission('ads.negative_keywords.manage', [
+            'type' => 'button',
+            'parent_id' => $negativeKeywordsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 193,
+            'i18n_key' => 'ads.negativeKeywords.manage',
+        ]);
+
+        $searchTermsView = $this->upsertPermission('ads.search_terms.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/search-terms',
+            'component' => 'ads/SearchTermsView',
+            'icon' => 'FileSearchOutlined',
+            'sort_order' => 194,
+            'i18n_key' => 'menu.searchTerms',
+        ]);
+        $this->upsertPermission('ads.search_terms.manage', [
+            'type' => 'button',
+            'parent_id' => $searchTermsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 195,
+            'i18n_key' => 'ads.searchTerms.manage',
+        ]);
+
+        $catalogView = $this->upsertPermission('catalog.products.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/catalog',
+            'component' => 'ads/CatalogProductsView',
+            'icon' => 'BarcodeOutlined',
+            'sort_order' => 196,
+            'i18n_key' => 'menu.catalogProducts',
+        ]);
+        $this->upsertPermission('catalog.products.manage', [
+            'type' => 'button',
+            'parent_id' => $catalogView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 197,
+            'i18n_key' => 'catalog.products.manage',
+        ]);
+
         // IAM group
         $iam = $this->upsertPermission('iam', [
             'type' => 'menu',
@@ -119,6 +272,26 @@ class PermissionSeeder extends Seeder
             'icon' => 'AuditOutlined',
             'sort_order' => 29,
             'i18n_key' => 'menu.auditLogs',
+        ]);
+
+        // Async tasks & exports
+        $tasksView = $this->upsertPermission('tasks.view', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/tasks',
+            'component' => 'tasks/AsyncTasksView',
+            'icon' => 'CloudDownloadOutlined',
+            'sort_order' => 25,
+            'i18n_key' => 'menu.asyncTasks',
+        ]);
+        $this->upsertPermission('exports.create', [
+            'type' => 'button',
+            'parent_id' => $tasksView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 251,
+            'i18n_key' => 'exports.create',
         ]);
 
         // Settings group

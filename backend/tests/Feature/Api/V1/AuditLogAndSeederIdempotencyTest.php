@@ -213,15 +213,27 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'departments' => 5,
             'users' => 5,
             'roles' => 6,
-            'permissions' => 29,
+            'permissions' => 47,
             'data_permission_scopes' => 4,
             'audit_logs' => 6,
             'ad_platforms' => 2,
-            'stores' => 4,
+            'stores' => 5,
             'platform_credentials' => 3,
-            'ad_accounts' => 5,
+            'ad_accounts' => 6,
             'exchange_rates' => 6,
-            'system_dictionaries' => 12,
+            'system_dictionaries' => 21,
+            'catalog_products' => 16,
+            'ad_campaigns' => 12,
+            'ad_groups' => 18,
+            'ad_items' => 24,
+            'ad_keywords' => 30,
+            'ad_negative_keywords' => 12,
+            'store_daily_sales' => 450,
+            'ad_daily_metrics' => 8100,
+            'ad_placement_daily_metrics' => 16200,
+            'ad_search_term_metrics' => 600,
+            'ad_event_annotations' => 24,
+            'async_tasks' => 0,
         ];
 
         $firstCounts = [];
@@ -244,6 +256,41 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
                 "Table {$table} row count changed after second DatabaseSeeder execution",
             );
         }
+
+        // Verify 90-day metric invariants (BCMath exactness & attribution window monotonicity)
+        $this->assertSame(
+            0,
+            DB::table('ad_daily_metrics')
+                ->whereRaw('sales_3d <> advertised_sales_3d + other_sales_3d OR sales_14d <> advertised_sales_14d + other_sales_14d OR sales_30d <> advertised_sales_30d + other_sales_30d OR sales_3d > sales_14d OR sales_14d > sales_30d OR orders_3d > orders_14d OR orders_14d > orders_30d OR clicks > impressions')
+                ->count(),
+        );
+        $this->assertSame(
+            0,
+            DB::table('ad_placement_daily_metrics')
+                ->whereRaw('sales_3d <> advertised_sales_3d + other_sales_3d OR sales_14d <> advertised_sales_14d + other_sales_14d OR sales_30d <> advertised_sales_30d + other_sales_30d OR sales_3d > sales_14d OR sales_14d > sales_30d OR orders_3d > orders_14d OR orders_14d > orders_30d OR clicks > impressions')
+                ->count(),
+        );
+        $this->assertSame(
+            0,
+            DB::table('store_daily_sales')->whereRaw('organic_sales > total_sales')->count(),
+        );
+
+        $dateBounds = DB::table('ad_daily_metrics')
+            ->selectRaw('MIN(metric_date) AS min_date, MAX(metric_date) AS max_date, COUNT(DISTINCT metric_date) AS distinct_days')
+            ->first();
+        $this->assertNotNull($dateBounds);
+        $this->assertSame('2026-09-08', $dateBounds->min_date);
+        $this->assertSame('2026-12-06', $dateBounds->max_date);
+        $this->assertSame(90, (int) $dateBounds->distinct_days);
+
+        // Verify walmart_thresholds dictionaries & Nova MX store/account (without altering Acme)
+        $this->assertSame(9, DB::table('system_dictionaries')->where('group_code', 'walmart_thresholds')->count());
+        $acmeId = DB::table('tenants')->where('code', 'acme_global')->value('id');
+        $novaId = DB::table('tenants')->where('code', 'nova_brands')->value('id');
+        $this->assertSame(3, DB::table('stores')->where('tenant_id', $acmeId)->count());
+        $this->assertSame(4, DB::table('ad_accounts')->where('tenant_id', $acmeId)->count());
+        $this->assertSame(1, DB::table('stores')->where('tenant_id', $novaId)->where('code', 'NOVA-MX-3P-01')->where('currency', 'MXN')->count());
+        $this->assertSame(1, DB::table('ad_accounts')->where('tenant_id', $novaId)->where('external_id', 'NOVA-ACC-2002')->where('currency', 'MXN')->count());
 
         // Verify login still works cleanly after double seeding
         $this->postJson('/api/v1/auth/login', [
