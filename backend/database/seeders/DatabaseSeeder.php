@@ -13,6 +13,12 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Phase 0 foundation baseline: no business seeders yet.
+        $this->call([
+            PermissionSeeder::class,
+            AdPlatformSeeder::class,
+            TenantAndOrganizationSeeder::class,
+            ExchangeRateAndDictionarySeeder::class,
+            AuditLogSeeder::class,
+        ]);
     }
 }

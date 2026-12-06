@@ -1,0 +1,319 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Database\Seeders;
+
+use App\Models\Permission;
+use Illuminate\Database\Seeder;
+use Spatie\Permission\PermissionRegistrar;
+
+class PermissionSeeder extends Seeder
+{
+    public function run(): void
+    {
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $dashboard = $this->upsertPermission('dashboard.view', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/overview',
+            'component' => 'overview/OverviewView',
+            'icon' => 'DashboardOutlined',
+            'sort_order' => 10,
+            'i18n_key' => 'menu.overview',
+        ]);
+
+        // IAM group
+        $iam = $this->upsertPermission('iam', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/iam',
+            'component' => null,
+            'icon' => 'SafetyCertificateOutlined',
+            'sort_order' => 20,
+            'i18n_key' => 'menu.iam',
+        ]);
+
+        $departmentsView = $this->upsertPermission('iam.departments.view', [
+            'type' => 'menu',
+            'parent_id' => $iam->id,
+            'route_path' => '/iam/departments',
+            'component' => 'iam/DepartmentsView',
+            'icon' => 'ApartmentOutlined',
+            'sort_order' => 21,
+            'i18n_key' => 'menu.iamDepartments',
+        ]);
+        $this->upsertPermission('iam.departments.manage', [
+            'type' => 'button',
+            'parent_id' => $departmentsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 22,
+            'i18n_key' => 'iam.departments.manage',
+        ]);
+
+        $usersView = $this->upsertPermission('iam.users.view', [
+            'type' => 'menu',
+            'parent_id' => $iam->id,
+            'route_path' => '/iam/users',
+            'component' => 'iam/UsersView',
+            'icon' => 'TeamOutlined',
+            'sort_order' => 23,
+            'i18n_key' => 'menu.iamUsers',
+        ]);
+        $this->upsertPermission('iam.users.manage', [
+            'type' => 'button',
+            'parent_id' => $usersView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 24,
+            'i18n_key' => 'iam.users.manage',
+        ]);
+
+        $rolesView = $this->upsertPermission('iam.roles.view', [
+            'type' => 'menu',
+            'parent_id' => $iam->id,
+            'route_path' => '/iam/roles',
+            'component' => 'iam/RolesView',
+            'icon' => 'KeyOutlined',
+            'sort_order' => 25,
+            'i18n_key' => 'menu.iamRoles',
+        ]);
+        $this->upsertPermission('iam.roles.manage', [
+            'type' => 'button',
+            'parent_id' => $rolesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 26,
+            'i18n_key' => 'iam.roles.manage',
+        ]);
+
+        $dataScopesView = $this->upsertPermission('iam.data_scopes.view', [
+            'type' => 'menu',
+            'parent_id' => $iam->id,
+            'route_path' => '/iam/data-scopes',
+            'component' => 'iam/DataScopesView',
+            'icon' => 'FilterOutlined',
+            'sort_order' => 27,
+            'i18n_key' => 'menu.iamDataScopes',
+        ]);
+        $this->upsertPermission('iam.data_scopes.manage', [
+            'type' => 'button',
+            'parent_id' => $dataScopesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 28,
+            'i18n_key' => 'iam.dataScopes.manage',
+        ]);
+
+        $this->upsertPermission('audit.logs.view', [
+            'type' => 'menu',
+            'parent_id' => $iam->id,
+            'route_path' => '/iam/audit-logs',
+            'component' => 'iam/AuditLogsView',
+            'icon' => 'AuditOutlined',
+            'sort_order' => 29,
+            'i18n_key' => 'menu.auditLogs',
+        ]);
+
+        // Settings group
+        $settings = $this->upsertPermission('settings', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/settings',
+            'component' => null,
+            'icon' => 'SettingOutlined',
+            'sort_order' => 30,
+            'i18n_key' => 'menu.settings',
+        ]);
+
+        $tenantsView = $this->upsertPermission('platform.tenants.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/tenants',
+            'component' => 'settings/TenantsView',
+            'icon' => 'ClusterOutlined',
+            'sort_order' => 31,
+            'i18n_key' => 'menu.tenants',
+        ]);
+        $this->upsertPermission('platform.tenants.manage', [
+            'type' => 'button',
+            'parent_id' => $tenantsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 32,
+            'i18n_key' => 'settings.tenants.manage',
+        ]);
+
+        $this->upsertPermission('settings.platforms.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/platforms',
+            'component' => 'settings/PlatformsView',
+            'icon' => 'AppstoreOutlined',
+            'sort_order' => 33,
+            'i18n_key' => 'menu.platforms',
+        ]);
+
+        $storesView = $this->upsertPermission('settings.stores.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/stores',
+            'component' => 'settings/StoresView',
+            'icon' => 'ShopOutlined',
+            'sort_order' => 34,
+            'i18n_key' => 'menu.stores',
+        ]);
+        $this->upsertPermission('settings.stores.manage', [
+            'type' => 'button',
+            'parent_id' => $storesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 35,
+            'i18n_key' => 'settings.stores.manage',
+        ]);
+
+        $credentialsView = $this->upsertPermission('settings.credentials.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/credentials',
+            'component' => 'settings/CredentialsView',
+            'icon' => 'LockOutlined',
+            'sort_order' => 36,
+            'i18n_key' => 'menu.credentials',
+        ]);
+        $this->upsertPermission('settings.credentials.manage', [
+            'type' => 'button',
+            'parent_id' => $credentialsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 37,
+            'i18n_key' => 'settings.credentials.manage',
+        ]);
+        $this->upsertPermission('settings.credentials.test', [
+            'type' => 'button',
+            'parent_id' => $credentialsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 38,
+            'i18n_key' => 'settings.credentials.test',
+        ]);
+
+        $adAccountsView = $this->upsertPermission('settings.ad_accounts.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/ad-accounts',
+            'component' => 'settings/AdAccountsView',
+            'icon' => 'AccountBookOutlined',
+            'sort_order' => 39,
+            'i18n_key' => 'menu.adAccounts',
+        ]);
+        $this->upsertPermission('settings.ad_accounts.manage', [
+            'type' => 'button',
+            'parent_id' => $adAccountsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 40,
+            'i18n_key' => 'settings.adAccounts.manage',
+        ]);
+
+        $exchangeRatesView = $this->upsertPermission('settings.exchange_rates.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/exchange-rates',
+            'component' => 'settings/ExchangeRatesView',
+            'icon' => 'DollarOutlined',
+            'sort_order' => 41,
+            'i18n_key' => 'menu.exchangeRates',
+        ]);
+        $this->upsertPermission('settings.exchange_rates.manage', [
+            'type' => 'button',
+            'parent_id' => $exchangeRatesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 42,
+            'i18n_key' => 'settings.exchangeRates.manage',
+        ]);
+
+        $tenantView = $this->upsertPermission('settings.tenant.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/tenant',
+            'component' => 'settings/TenantSettingsView',
+            'icon' => 'ControlOutlined',
+            'sort_order' => 43,
+            'i18n_key' => 'menu.tenantSettings',
+        ]);
+        $this->upsertPermission('settings.tenant.manage', [
+            'type' => 'button',
+            'parent_id' => $tenantView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 44,
+            'i18n_key' => 'settings.tenant.manage',
+        ]);
+
+        $dictionariesView = $this->upsertPermission('settings.dictionaries.view', [
+            'type' => 'menu',
+            'parent_id' => $settings->id,
+            'route_path' => '/settings/dictionaries',
+            'component' => 'settings/DictionariesView',
+            'icon' => 'BookOutlined',
+            'sort_order' => 45,
+            'i18n_key' => 'menu.dictionaries',
+        ]);
+        $this->upsertPermission('settings.dictionaries.manage', [
+            'type' => 'button',
+            'parent_id' => $dictionariesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 46,
+            'i18n_key' => 'settings.dictionaries.manage',
+        ]);
+
+        // System health
+        $this->upsertPermission('system.health.view', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/health',
+            'component' => 'HealthView',
+            'icon' => 'HeartOutlined',
+            'sort_order' => 90,
+            'i18n_key' => 'menu.health',
+        ]);
+
+        unset($dashboard);
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function upsertPermission(string $name, array $attributes): Permission
+    {
+        /** @var Permission $permission */
+        $permission = Permission::query()->updateOrCreate(
+            [
+                'name' => $name,
+                'guard_name' => 'web',
+            ],
+            $attributes,
+        );
+
+        return $permission;
+    }
+}

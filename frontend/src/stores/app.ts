@@ -9,6 +9,7 @@ export const APP_STORAGE_KEYS = {
   locale: 'adops.locale',
   theme: 'adops.theme',
   timezone: 'adops.timezone',
+  sidebarCollapsed: 'adops.sidebar_collapsed',
 } as const;
 
 function readStorage(key: string): string | null {
@@ -51,10 +52,15 @@ function getInitialTimezone(): TimezoneId {
   return 'America/Los_Angeles';
 }
 
+function getInitialSidebarCollapsed(): boolean {
+  return readStorage(APP_STORAGE_KEYS.sidebarCollapsed) === 'true';
+}
+
 export const useAppStore = defineStore('app', () => {
   const locale = ref<AppLocale>(getInitialLocale());
   const theme = ref<AppTheme>(getInitialTheme());
   const timezone = ref<TimezoneId>(getInitialTimezone());
+  const sidebarCollapsed = ref<boolean>(getInitialSidebarCollapsed());
 
   const isDark = computed(() => theme.value === 'dark');
 
@@ -105,6 +111,31 @@ export const useAppStore = defineStore('app', () => {
     writeStorage(APP_STORAGE_KEYS.timezone, nextTimezone);
   }
 
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarCollapsed.value = collapsed;
+    writeStorage(APP_STORAGE_KEYS.sidebarCollapsed, String(collapsed));
+  }
+
+  function toggleSidebarCollapsed(): void {
+    setSidebarCollapsed(!sidebarCollapsed.value);
+  }
+
+  function applyUserPreferences(prefs: {
+    locale?: string | null;
+    theme?: string | null;
+    timezone?: string | null;
+  }): void {
+    if (prefs.locale === 'zh-CN' || prefs.locale === 'en-US') {
+      setLocale(prefs.locale);
+    }
+    if (prefs.theme === 'light' || prefs.theme === 'dark') {
+      setTheme(prefs.theme);
+    }
+    if (isValidTimezone(prefs.timezone)) {
+      setTimezone(prefs.timezone);
+    }
+  }
+
   // Ensure DOM dataset.theme and dayjs.locale are immediately synced on store instantiation
   syncPreferences();
 
@@ -112,6 +143,7 @@ export const useAppStore = defineStore('app', () => {
     locale,
     theme,
     timezone,
+    sidebarCollapsed,
     isDark,
     syncPreferences,
     setLocale,
@@ -119,5 +151,8 @@ export const useAppStore = defineStore('app', () => {
     setTheme,
     toggleTheme,
     setTimezone,
+    setSidebarCollapsed,
+    toggleSidebarCollapsed,
+    applyUserPreferences,
   };
 });

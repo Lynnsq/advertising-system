@@ -15,6 +15,8 @@ class TraceIdMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $request->attributes->set('request_started_at', hrtime(true));
+
         $incoming = $request->header('X-Trace-Id');
         $traceId = is_string($incoming) && preg_match(ApiResponse::TRACE_ID_PATTERN, $incoming) === 1
             ? $incoming
