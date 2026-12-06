@@ -77,7 +77,7 @@ const zhCN = {
     loginSubtitle: '企业级多租户跨境广告运营与 RBAC 权限管理平台',
     phaseTag: 'Phase 1 · 多租户与 RBAC',
     email: '工作邮箱',
-    emailPlaceholder: '请输入账号邮箱，例如 admin@acme.test',
+    emailPlaceholder: "请输入账号邮箱，例如 admin{'@'}acme.test",
     emailRequired: '请输入邮箱地址',
     emailInvalid: '请输入有效的邮箱格式',
     password: '登录密码',

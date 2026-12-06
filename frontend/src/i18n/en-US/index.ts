@@ -77,7 +77,7 @@ const enUS = {
     loginSubtitle: 'Enterprise Multi-Tenant Cross-Border Ad Operations & RBAC Governance',
     phaseTag: 'Phase 1 · Tenancy & RBAC',
     email: 'Work Email',
-    emailPlaceholder: 'Enter work email, e.g. admin@acme.test',
+    emailPlaceholder: "Enter work email, e.g. admin{'@'}acme.test",
     emailRequired: 'Email address is required',
     emailInvalid: 'Please enter a valid email address',
     password: 'Password',
