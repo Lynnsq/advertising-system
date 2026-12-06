@@ -11,15 +11,23 @@ import {
   ArrowRightOutlined,
   AuditOutlined,
   BankOutlined,
+  BarcodeOutlined,
   BookOutlined,
+  CloudDownloadOutlined,
   ControlOutlined,
+  FileSearchOutlined,
+  GroupOutlined,
   KeyOutlined,
   LockOutlined,
   MonitorOutlined,
   ReloadOutlined,
+  RocketOutlined,
   SafetyCertificateOutlined,
   ShopOutlined,
+  ShoppingOutlined,
+  StopOutlined,
   SwapOutlined,
+  TagsOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue';
@@ -31,15 +39,25 @@ import { useAuthStore } from '@/stores/auth';
 import type { AdAccountItem, AdPlatformItem, MenuNode, StoreItem } from '@/types/phase1';
 import { formatDateTime } from '@/utils/dayjs';
 
+type ShortcutSection = 'ads' | 'tasks' | 'iam' | 'settings' | 'system';
+
 interface NavShortcut {
   id: number;
   name: string;
   label: string;
   path: string;
-  section: 'iam' | 'settings' | 'system';
+  section: ShortcutSection;
 }
 
 const MENU_NAME_TO_I18N: Record<string, string> = {
+  'ads.campaigns.view': 'menu.adCampaigns',
+  'ads.ad_groups.view': 'menu.adGroups',
+  'ads.items.view': 'menu.adItems',
+  'ads.keywords.view': 'menu.adKeywords',
+  'ads.negative_keywords.view': 'menu.adNegativeKeywords',
+  'ads.search_terms.view': 'menu.searchTerms',
+  'catalog.products.view': 'menu.catalogProducts',
+  'tasks.view': 'menu.asyncTasks',
   'iam.departments.view': 'menu.departments',
   'iam.users.view': 'menu.users',
   'iam.roles.view': 'menu.roles',
@@ -98,11 +116,19 @@ function resolveMenuLabel(node: MenuNode): string {
 const navigableShortcuts = computed<NavShortcut[]>(() => {
   const items: NavShortcut[] = [];
 
-  const collect = (nodes: MenuNode[], parentSection?: 'iam' | 'settings' | 'system') => {
+  const collect = (nodes: MenuNode[], parentSection?: ShortcutSection) => {
     const sorted = [...nodes].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     for (const node of sorted) {
-      let section: 'iam' | 'settings' | 'system' = parentSection ?? 'system';
-      if (node.name === 'iam' || node.name.startsWith('iam.') || node.name.startsWith('audit.')) {
+      let section: ShortcutSection = parentSection ?? 'system';
+      if (
+        node.name === 'ads' ||
+        node.name.startsWith('ads.') ||
+        node.name.startsWith('catalog.')
+      ) {
+        section = 'ads';
+      } else if (node.name === 'tasks.view' || node.name.startsWith('tasks.')) {
+        section = 'tasks';
+      } else if (node.name === 'iam' || node.name.startsWith('iam.') || node.name.startsWith('audit.')) {
         section = 'iam';
       } else if (
         node.name === 'settings' ||
@@ -135,6 +161,16 @@ const navigableShortcuts = computed<NavShortcut[]>(() => {
 
 const groupedShortcuts = computed(() => [
   {
+    key: 'ads',
+    title: t('menu.ads'),
+    items: navigableShortcuts.value.filter((item) => item.section === 'ads'),
+  },
+  {
+    key: 'tasks',
+    title: t('menu.asyncTasks'),
+    items: navigableShortcuts.value.filter((item) => item.section === 'tasks'),
+  },
+  {
     key: 'iam',
     title: t('overview.iamSection'),
     items: navigableShortcuts.value.filter((item) => item.section === 'iam'),
@@ -153,6 +189,22 @@ const groupedShortcuts = computed(() => [
 
 function resolveShortcutIcon(name: string) {
   switch (name) {
+    case 'ads.campaigns.view':
+      return RocketOutlined;
+    case 'ads.ad_groups.view':
+      return GroupOutlined;
+    case 'ads.items.view':
+      return ShoppingOutlined;
+    case 'ads.keywords.view':
+      return TagsOutlined;
+    case 'ads.negative_keywords.view':
+      return StopOutlined;
+    case 'ads.search_terms.view':
+      return FileSearchOutlined;
+    case 'catalog.products.view':
+      return BarcodeOutlined;
+    case 'tasks.view':
+      return CloudDownloadOutlined;
     case 'iam.departments.view':
       return ApartmentOutlined;
     case 'iam.users.view':
