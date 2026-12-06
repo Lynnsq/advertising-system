@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsurePermission;
+use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsureTenantSelected;
+use App\Http\Middleware\ResolveTenantContext;
 use App\Http\Middleware\TraceIdMiddleware;
 use App\Support\ApiResponse;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -14,7 +18,9 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Exceptions\UnauthorizedException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -29,6 +35,16 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prependToGroup('api', TraceIdMiddleware::class);
+        $middleware->alias([
+            'tenant.context' => ResolveTenantContext::class,
+            'tenant.required' => EnsureTenantSelected::class,
+            'platform.admin' => EnsurePlatformAdmin::class,
+            'permission' => EnsurePermission::class,
+        ]);
+        $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenantContext::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantSelected::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsurePlatformAdmin::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsurePermission::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
@@ -67,6 +83,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     401,
                 ),
                 $e instanceof AuthorizationException,
+                $e instanceof UnauthorizedException,
                 $e instanceof AccessDeniedHttpException => ApiResponse::error(
                     ApiResponse::CODE_FORBIDDEN,
                     $e->getMessage() !== '' ? $e->getMessage() : 'Forbidden',
