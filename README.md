@@ -35,10 +35,9 @@
 # 1. 准备后端环境变量 / Prepare backend .env
 cp backend/.env.example backend/.env
 
-# 2. 按当前宿主机 UID/GID 构建 PHP 镜像并启动全部 7 个服务
-# Build PHP image matching host UID/GID and start all 7 services
-WWW_UID=$(id -u) WWW_GID=$(id -g) docker compose build php-fpm
-WWW_UID=$(id -u) WWW_GID=$(id -g) docker compose up -d
+# 2. 构建 PHP 镜像并启动全部 7 个服务（Linux/macOS 可按宿主机 UID/GID 传入）
+# Build PHP image and start all 7 services (Windows PowerShell can run `docker compose up -d --build` directly)
+WWW_UID=$(id -u) WWW_GID=$(id -g) docker compose up -d --build
 
 # 3. 安装后端依赖、生成应用密钥并执行迁移与初始数据填充
 # Install backend dependencies, generate APP_KEY, migrate & seed

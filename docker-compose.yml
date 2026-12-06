@@ -1,3 +1,11 @@
+x-php-build: &php-build
+  build:
+    context: ./docker/php
+    args:
+      WWW_UID: "${WWW_UID:-1000}"
+      WWW_GID: "${WWW_GID:-1000}"
+  image: advertising-system-php:8.4
+
 services:
   nginx:
     image: nginx:1.27-alpine
@@ -13,12 +21,7 @@ services:
       - ad_net
 
   php-fpm:
-    build:
-      context: ./docker/php
-      args:
-        WWW_UID: "${WWW_UID:-1000}"
-        WWW_GID: "${WWW_GID:-1000}"
-    image: advertising-system-php:8.4
+    <<: *php-build
     volumes:
       - ./backend:/var/www/backend
       - ./docker/php/php.ini:/usr/local/etc/php/conf.d/99-custom.ini:ro
@@ -31,7 +34,7 @@ services:
       - ad_net
 
   queue-worker:
-    image: advertising-system-php:8.4
+    <<: *php-build
     user: www-data
     volumes:
       - ./backend:/var/www/backend
@@ -48,7 +51,7 @@ services:
       - ad_net
 
   scheduler:
-    image: advertising-system-php:8.4
+    <<: *php-build
     user: www-data
     volumes:
       - ./backend:/var/www/backend
