@@ -1,5 +1,6 @@
 import type { TableColumnType } from 'ant-design-vue';
 import type { ListQueryParams } from './phase1';
+import type { BuyBoxPatrolResult } from './phase4';
 
 export type AttributionWindow = '3d' | '14d' | '30d';
 export type DisplayCurrency = 'USD' | 'CAD' | 'MXN';
@@ -116,6 +117,9 @@ export interface CatalogProductItem {
   auto_pause_on_stockout: boolean;
   last_checked_at: string | null;
   readiness?: ReadinessVerdict | null;
+  active_ad_items_count?: number;
+  guard_paused_ad_items_count?: number;
+  guard_execution?: BuyBoxPatrolResult | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -157,6 +161,7 @@ export interface CatalogGuardUpdatePayload {
   stock_status?: StockStatus | string;
   has_buy_box?: boolean;
   inventory_qty?: number;
+  run_guard_now?: boolean;
 }
 
 export type PlacementMultipliers = Partial<Record<PlacementType, string | number>> & {

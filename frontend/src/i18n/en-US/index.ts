@@ -1,5 +1,6 @@
 import phase2EnUS from './phase2';
 import phase3EnUS from './phase3';
+import phase4EnUS from './phase4';
 
 const enUS = {
   app: {
@@ -162,6 +163,7 @@ const enUS = {
     system_health: 'Health Diagnostics',
     ...phase2EnUS.menu,
     ...phase3EnUS.menu,
+    ...phase4EnUS.menu,
   },
   overview: {
     pageTitle: 'IAM & Tenancy Command Center',
@@ -571,7 +573,10 @@ const enUS = {
     },
   },
   proTable: phase2EnUS.proTable,
-  ads: phase2EnUS.ads,
+  ads: {
+    ...phase2EnUS.ads,
+    creatives: phase4EnUS.creatives,
+  },
   catalog: phase2EnUS.catalog,
   tasks: phase2EnUS.tasks,
   phase2: {
@@ -585,6 +590,12 @@ const enUS = {
   analytics: phase3EnUS.analytics,
   charts: phase3EnUS.charts,
   phase3: phase3EnUS,
+  automation: phase4EnUS.automation,
+  dayparting: phase4EnUS.dayparting,
+  alerts: phase4EnUS.alerts,
+  creatives: phase4EnUS.creatives,
+  buyBoxGuard: phase4EnUS.buyBoxGuard,
+  phase4: phase4EnUS,
 };
 
 export default enUS;
