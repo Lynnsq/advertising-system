@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Ads\AdGroupController;
 use App\Http\Controllers\Api\V1\Ads\AdItemController;
 use App\Http\Controllers\Api\V1\Ads\CampaignController;
+use App\Http\Controllers\Api\V1\Ads\CreativeController;
 use App\Http\Controllers\Api\V1\Ads\KeywordController;
 use App\Http\Controllers\Api\V1\Ads\NegativeKeywordController;
 use App\Http\Controllers\Api\V1\Ads\SearchTermController;
@@ -22,6 +23,9 @@ Route::middleware(['auth:sanctum', 'tenant.context', 'tenant.required'])
                 Route::post('/products/check-readiness', [CatalogProductController::class, 'checkReadiness'])
                     ->middleware('permission:catalog.products.view')
                     ->name('products.check_readiness');
+                Route::post('/products/guard/patrol', [CatalogProductController::class, 'patrolGuard'])
+                    ->middleware('permission:catalog.products.manage')
+                    ->name('products.guard_patrol');
                 Route::patch('/products/{catalogProduct}/guard', [CatalogProductController::class, 'updateGuard'])
                     ->middleware('permission:catalog.products.manage')
                     ->name('products.guard');
@@ -185,5 +189,28 @@ Route::middleware(['auth:sanctum', 'tenant.context', 'tenant.required'])
                 Route::post('/search-terms/negate', [SearchTermController::class, 'negate'])
                     ->middleware('permission:ads.search_terms.manage')
                     ->name('search_terms.negate');
+
+                // SB / SV Creatives
+                Route::get('/creatives', [CreativeController::class, 'index'])
+                    ->middleware('permission:ads.creatives.view')
+                    ->name('creatives.index');
+                Route::post('/creatives', [CreativeController::class, 'store'])
+                    ->middleware('permission:ads.creatives.manage')
+                    ->name('creatives.store');
+                Route::get('/creatives/{creative}', [CreativeController::class, 'show'])
+                    ->middleware('permission:ads.creatives.view')
+                    ->name('creatives.show');
+                Route::put('/creatives/{creative}', [CreativeController::class, 'update'])
+                    ->middleware('permission:ads.creatives.manage')
+                    ->name('creatives.update');
+                Route::delete('/creatives/{creative}', [CreativeController::class, 'destroy'])
+                    ->middleware('permission:ads.creatives.manage')
+                    ->name('creatives.destroy');
+                Route::post('/creatives/{creative}/submit', [CreativeController::class, 'submit'])
+                    ->middleware('permission:ads.creatives.manage')
+                    ->name('creatives.submit');
+                Route::post('/creatives/{creative}/mock-review', [CreativeController::class, 'mockReview'])
+                    ->middleware('permission:ads.creatives.manage')
+                    ->name('creatives.mock_review');
             });
     });
