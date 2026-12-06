@@ -1,3 +1,5 @@
+import phase2ZhCN from './phase2';
+
 const zhCN = {
   app: {
     brandName: '跨境广告运营工作台',
@@ -158,6 +160,7 @@ const zhCN = {
     settings_dictionaries: '系统字典',
     health: '健康诊断',
     system_health: '健康诊断',
+    ...phase2ZhCN.menu,
   },
   overview: {
     pageTitle: '多租户 IAM 与权限总览中心',
@@ -565,6 +568,17 @@ const zhCN = {
         traceId: 'Trace ID',
       },
     },
+  },
+  proTable: phase2ZhCN.proTable,
+  ads: phase2ZhCN.ads,
+  catalog: phase2ZhCN.catalog,
+  tasks: phase2ZhCN.tasks,
+  phase2: {
+    ...phase2ZhCN.phase2,
+    proTable: phase2ZhCN.proTable,
+    ads: phase2ZhCN.ads,
+    catalog: phase2ZhCN.catalog,
+    tasks: phase2ZhCN.tasks,
   },
 };
 

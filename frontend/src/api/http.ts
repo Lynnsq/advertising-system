@@ -35,10 +35,25 @@ export interface AuthHttpContext {
   hasUser: boolean;
 }
 
+export interface Phase2RequestConfig extends AxiosRequestConfig {
+  displayCurrency?: string;
+  idempotencyKey?: string;
+  mockFault?: string;
+}
+
+export interface RequestOptionsInput {
+  idempotencyKey?: string;
+  mockFault?: string;
+  displayCurrency?: string;
+  signal?: AbortSignal;
+}
+
 type AuthContextProvider = () => AuthHttpContext;
+type DisplayCurrencyProvider = () => string | null | undefined;
 type UnauthorizedHandler = () => void | Promise<void>;
 
 let authContextProvider: AuthContextProvider | null = null;
+let displayCurrencyProvider: DisplayCurrencyProvider | null = null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let handlingUnauthorized = false;
 
@@ -46,8 +61,65 @@ export function setAuthContextProvider(provider: AuthContextProvider | null): vo
   authContextProvider = provider;
 }
 
+export function setDisplayCurrencyProvider(provider: DisplayCurrencyProvider | null): void {
+  displayCurrencyProvider = provider;
+}
+
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler;
+}
+
+export function newIdempotencyKey(): string {
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
+    return cryptoObj.randomUUID();
+  }
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    cryptoObj.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  const template = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx';
+  return template.replace(/[xy]/g, (ch) => {
+    const rand = Math.floor(Math.random() * 16);
+    const val = ch === 'x' ? rand : (rand & 0x3) | 0x8;
+    return val.toString(16);
+  });
+}
+
+export function buildRequestConfig(
+  options?: RequestOptionsInput,
+  extra?: AxiosRequestConfig,
+  ensureIdempotencyKey = false,
+): Phase2RequestConfig {
+  const extraHeaders =
+    extra?.headers && typeof extra.headers === 'object' && !Array.isArray(extra.headers)
+      ? { ...(extra.headers as Record<string, string>) }
+      : {};
+
+  const idempotencyKey =
+    options?.idempotencyKey?.trim() || (ensureIdempotencyKey ? newIdempotencyKey() : undefined);
+  if (idempotencyKey) {
+    extraHeaders['X-Idempotency-Key'] = idempotencyKey;
+  }
+  if (options?.mockFault && options.mockFault.trim() !== '') {
+    extraHeaders['X-Mock-Fault'] = options.mockFault.trim();
+  }
+  if (options?.displayCurrency && options.displayCurrency.trim() !== '') {
+    extraHeaders['X-Display-Currency'] = options.displayCurrency.trim();
+  }
+
+  return {
+    ...extra,
+    signal: options?.signal ?? extra?.signal,
+    headers: extraHeaders,
+    displayCurrency: options?.displayCurrency,
+    idempotencyKey,
+    mockFault: options?.mockFault,
+  };
 }
 
 export function readStoredToken(): string | null {
@@ -233,6 +305,27 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.set('X-Tenant-Id', String(selectedTenantId));
   } else {
     config.headers.delete('X-Tenant-Id');
+  }
+
+  const p2Config = config as InternalAxiosRequestConfig & Phase2RequestConfig;
+  const currencyHeader = p2Config.displayCurrency?.trim();
+  if (currencyHeader) {
+    config.headers.set('X-Display-Currency', currencyHeader);
+  } else if (!config.headers.has('X-Display-Currency')) {
+    const providedCurrency = displayCurrencyProvider?.()?.trim();
+    if (providedCurrency) {
+      config.headers.set('X-Display-Currency', providedCurrency);
+    }
+  }
+
+  const idemHeader = p2Config.idempotencyKey?.trim();
+  if (idemHeader && !config.headers.has('X-Idempotency-Key')) {
+    config.headers.set('X-Idempotency-Key', idemHeader);
+  }
+
+  const mockFaultHeader = p2Config.mockFault?.trim();
+  if (mockFaultHeader && !config.headers.has('X-Mock-Fault')) {
+    config.headers.set('X-Mock-Fault', mockFaultHeader);
   }
 
   return config;
@@ -476,6 +569,122 @@ export async function requestDelete<T = void>(
     return unwrapEnvelope(response);
   } catch (err: unknown) {
     throw extractApiError(err);
+  }
+}
+
+export function parseContentDispositionFilename(headerValue: unknown): string | null {
+  if (typeof headerValue !== 'string' || headerValue.trim() === '') {
+    return null;
+  }
+  const utf8Match = headerValue.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+      const sanitized = decoded.split(/[/\\]/).pop()?.trim() || '';
+      if (sanitized) {
+        return sanitized;
+      }
+    } catch {
+      // Fallback to standard filename parsing
+    }
+  }
+
+  const quotedMatch = headerValue.match(/filename\s*=\s*"([^"]+)"/i);
+  if (quotedMatch && quotedMatch[1]) {
+    const sanitized = quotedMatch[1].split(/[/\\]/).pop()?.trim() || '';
+    if (sanitized) {
+      return sanitized;
+    }
+  }
+
+  const plainMatch = headerValue.match(/filename\s*=\s*([^;\s]+)/i);
+  if (plainMatch && plainMatch[1]) {
+    const sanitized = plainMatch[1].replace(/^["']|["']$/g, '').split(/[/\\]/).pop()?.trim() || '';
+    if (sanitized) {
+      return sanitized;
+    }
+  }
+
+  return null;
+}
+
+async function parseBlobApiError(err: unknown): Promise<ApiClientError> {
+  if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+    try {
+      const text = await err.response.data.text();
+      const parsed: unknown = JSON.parse(text);
+      if (isApiResponseEnvelope<unknown>(parsed)) {
+        return new ApiClientError(parsed.message || err.message, {
+          status: err.response.status,
+          code: parsed.code,
+          traceId: parsed.meta.trace_id,
+          errors: extractValidationErrorsFromBody(parsed),
+        });
+      }
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'message' in parsed &&
+        typeof (parsed as Record<string, unknown>).message === 'string'
+      ) {
+        return new ApiClientError((parsed as Record<string, unknown>).message as string, {
+          status: err.response.status,
+          errors: extractValidationErrorsFromBody(parsed),
+        });
+      }
+    } catch {
+      // Fallback to extractApiError
+    }
+  }
+  return extractApiError(err);
+}
+
+export async function requestBlob(
+  url: string,
+  params?: Record<string, unknown>,
+  config?: AxiosRequestConfig,
+): Promise<{ blob: Blob; filename: string | null }> {
+  try {
+    const response = await http.get<Blob>(url, {
+      ...config,
+      params,
+      responseType: 'blob',
+    });
+
+    const blob = response.data;
+    if (blob instanceof Blob && blob.type.toLowerCase().includes('application/json')) {
+      try {
+        const text = await blob.text();
+        const parsed: unknown = JSON.parse(text);
+        if (isApiResponseEnvelope<unknown>(parsed) && parsed.code !== 0) {
+          throw new ApiClientError(parsed.message || 'Download failed', {
+            status: response.status,
+            code: parsed.code,
+            traceId: parsed.meta.trace_id,
+            errors: extractValidationErrorsFromBody(parsed),
+          });
+        }
+      } catch (innerErr: unknown) {
+        if (innerErr instanceof ApiClientError) {
+          throw innerErr;
+        }
+      }
+    }
+
+    const headersRecord = response.headers as Record<string, unknown> & {
+      get?: (name: string) => unknown;
+    };
+    const disposition =
+      typeof headersRecord.get === 'function'
+        ? (headersRecord.get('content-disposition') ?? headersRecord['content-disposition'])
+        : (headersRecord['content-disposition'] ?? headersRecord['Content-Disposition']);
+
+    return {
+      blob,
+      filename: parseContentDispositionFilename(disposition),
+    };
+  } catch (err: unknown) {
+    throw await parseBlobApiError(err);
   }
 }
 
