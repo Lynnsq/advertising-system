@@ -213,7 +213,7 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'departments' => 5,
             'users' => 5,
             'roles' => 6,
-            'permissions' => 47,
+            'permissions' => 52,
             'data_permission_scopes' => 4,
             'audit_logs' => 6,
             'ad_platforms' => 2,

@@ -5,6 +5,11 @@ import type { MenuNode } from '@/types/phase1';
 export type RouteComponentLoader = () => Promise<Component>;
 
 export const componentRegistry: Record<string, RouteComponentLoader> = {
+  'dashboard/DashboardView': () => import('@/views/dashboard/DashboardView.vue'),
+  'analytics/DrilldownView': () => import('@/views/analytics/DrilldownView.vue'),
+  'analytics/PlacementsView': () => import('@/views/analytics/PlacementsView.vue'),
+  'analytics/QuadrantView': () => import('@/views/analytics/QuadrantView.vue'),
+  'analytics/FunnelView': () => import('@/views/analytics/FunnelView.vue'),
   'overview/OverviewView': () => import('@/views/overview/OverviewView.vue'),
   HealthView: () => import('@/views/HealthView.vue'),
   'ads/CampaignsView': () => import('@/views/ads/CampaignsView.vue'),
@@ -31,7 +36,12 @@ export const componentRegistry: Record<string, RouteComponentLoader> = {
 };
 
 export const PROTECTED_ROUTE_PERMISSIONS: Record<string, string> = {
+  '/dashboard': 'dashboard.view',
   '/overview': 'dashboard.view',
+  '/analytics/drilldown': 'analytics.drilldown.view',
+  '/analytics/placements': 'analytics.placements.view',
+  '/analytics/quadrant': 'analytics.quadrant.view',
+  '/analytics/funnel': 'analytics.funnel.view',
   '/ads/campaigns': 'ads.campaigns.view',
   '/ads/ad-groups': 'ads.ad_groups.view',
   '/ads/items': 'ads.items.view',
@@ -173,6 +183,11 @@ export function getFirstAccessiblePath(menus: MenuNode[]): string {
       hasLoader: Boolean(resolveComponentLoader(node.component)),
     }))
     .filter((entry): entry is { path: string; hasLoader: boolean } => Boolean(entry.path && entry.hasLoader));
+
+  const dashboard = paths.find((entry) => entry.path === '/dashboard');
+  if (dashboard) {
+    return dashboard.path;
+  }
 
   const overview = paths.find((entry) => entry.path === '/overview');
   if (overview) {

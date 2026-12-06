@@ -17,11 +17,62 @@ class PermissionSeeder extends Seeder
         $dashboard = $this->upsertPermission('dashboard.view', [
             'type' => 'menu',
             'parent_id' => null,
-            'route_path' => '/overview',
-            'component' => 'overview/OverviewView',
+            'route_path' => '/dashboard',
+            'component' => 'dashboard/DashboardView',
             'icon' => 'DashboardOutlined',
             'sort_order' => 10,
-            'i18n_key' => 'menu.overview',
+            'i18n_key' => 'menu.dashboard',
+        ]);
+
+        // Analytics group
+        $analytics = $this->upsertPermission('analytics', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/analytics',
+            'component' => null,
+            'icon' => 'BarChartOutlined',
+            'sort_order' => 12,
+            'i18n_key' => 'menu.analytics',
+        ]);
+
+        $this->upsertPermission('analytics.drilldown.view', [
+            'type' => 'menu',
+            'parent_id' => $analytics->id,
+            'route_path' => '/analytics/drilldown',
+            'component' => 'analytics/DrilldownView',
+            'icon' => 'ApartmentOutlined',
+            'sort_order' => 121,
+            'i18n_key' => 'menu.analyticsDrilldown',
+        ]);
+
+        $this->upsertPermission('analytics.placements.view', [
+            'type' => 'menu',
+            'parent_id' => $analytics->id,
+            'route_path' => '/analytics/placements',
+            'component' => 'analytics/PlacementsView',
+            'icon' => 'TableOutlined',
+            'sort_order' => 122,
+            'i18n_key' => 'menu.analyticsPlacements',
+        ]);
+
+        $this->upsertPermission('analytics.quadrant.view', [
+            'type' => 'menu',
+            'parent_id' => $analytics->id,
+            'route_path' => '/analytics/quadrant',
+            'component' => 'analytics/QuadrantView',
+            'icon' => 'DotChartOutlined',
+            'sort_order' => 123,
+            'i18n_key' => 'menu.analyticsQuadrant',
+        ]);
+
+        $this->upsertPermission('analytics.funnel.view', [
+            'type' => 'menu',
+            'parent_id' => $analytics->id,
+            'route_path' => '/analytics/funnel',
+            'component' => 'analytics/FunnelView',
+            'icon' => 'FunnelPlotOutlined',
+            'sort_order' => 124,
+            'i18n_key' => 'menu.analyticsFunnel',
         ]);
 
         // Ads Operations group
