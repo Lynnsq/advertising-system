@@ -304,12 +304,17 @@ class AdItemController extends Controller
             return $resolved;
         }
 
+        $attributesToSave = $request->validated();
+        if (array_key_exists('status', $attributesToSave)) {
+            $attributesToSave['paused_by_guard'] = false;
+        }
+
         try {
             $result = $this->mutationService->inlineUpdate(
                 entity: $resolved,
                 adAccountId: (int) $resolved->ad_account_id,
                 entityType: 'item',
-                attributesToSave: $request->validated(),
+                attributesToSave: $attributesToSave,
                 idempotencyKey: $this->requestContext->resolveIdempotencyKey($request),
                 options: $this->buildSyncOptions($request, $this->requestContext),
             );
@@ -374,7 +379,7 @@ class AdItemController extends Controller
 
         $attributes = match ($field) {
             'status' => is_string($value) && in_array($value, ['enabled', 'paused'], true)
-                ? ['status' => $value]
+                ? ['status' => $value, 'paused_by_guard' => false]
                 : throw ValidationException::withMessages(['value' => ['Invalid item status.']]),
             'bid' => ($value === null || $value === '')
                 ? ['bid' => null]
@@ -473,6 +478,19 @@ class AdItemController extends Controller
             );
         } catch (IdempotencyConflictException $e) {
             return $this->conflictResponse($e);
+        }
+
+        if (
+            in_array((string) ($validated['action'] ?? ''), ['pause', 'enable'], true)
+            && in_array($response['http_status'], [200, 202], true)
+        ) {
+            $ids = array_values(array_unique(array_filter(
+                array_map(static fn (mixed $id): int => (int) $id, (array) ($validated['ids'] ?? [])),
+                static fn (int $id): bool => $id > 0,
+            )));
+            if ($ids !== []) {
+                AdItem::query()->whereIn('id', $ids)->update(['paused_by_guard' => false]);
+            }
         }
 
         return ApiResponse::success($response['data'], 'ok', $response['http_status']);

@@ -228,6 +228,102 @@ class PermissionSeeder extends Seeder
             'i18n_key' => 'catalog.products.manage',
         ]);
 
+        $creativesView = $this->upsertPermission('ads.creatives.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/creatives',
+            'component' => 'ads/CreativesView',
+            'icon' => 'PictureOutlined',
+            'sort_order' => 198,
+            'i18n_key' => 'menu.adCreatives',
+        ]);
+        $this->upsertPermission('ads.creatives.manage', [
+            'type' => 'button',
+            'parent_id' => $creativesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 199,
+            'i18n_key' => 'ads.creatives.manage',
+        ]);
+
+        // Automation & Alerts group
+        $automation = $this->upsertPermission('automation', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/automation',
+            'component' => null,
+            'icon' => 'RobotOutlined',
+            'sort_order' => 18,
+            'i18n_key' => 'menu.automation',
+        ]);
+
+        $rulesView = $this->upsertPermission('automation.rules.view', [
+            'type' => 'menu',
+            'parent_id' => $automation->id,
+            'route_path' => '/automation/rules',
+            'component' => 'automation/RulesView',
+            'icon' => 'SlidersOutlined',
+            'sort_order' => 181,
+            'i18n_key' => 'menu.automationRules',
+        ]);
+        $this->upsertPermission('automation.rules.manage', [
+            'type' => 'button',
+            'parent_id' => $rulesView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 182,
+            'i18n_key' => 'automation.rules.manage',
+        ]);
+
+        $daypartingView = $this->upsertPermission('automation.dayparting.view', [
+            'type' => 'menu',
+            'parent_id' => $automation->id,
+            'route_path' => '/automation/dayparting',
+            'component' => 'automation/DaypartingView',
+            'icon' => 'ClockCircleOutlined',
+            'sort_order' => 183,
+            'i18n_key' => 'menu.automationDayparting',
+        ]);
+        $this->upsertPermission('automation.dayparting.manage', [
+            'type' => 'button',
+            'parent_id' => $daypartingView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 184,
+            'i18n_key' => 'automation.dayparting.manage',
+        ]);
+
+        $alertsView = $this->upsertPermission('alerts.rules.view', [
+            'type' => 'menu',
+            'parent_id' => $automation->id,
+            'route_path' => '/automation/alerts',
+            'component' => 'automation/AlertsView',
+            'icon' => 'AlertOutlined',
+            'sort_order' => 185,
+            'i18n_key' => 'menu.automationAlerts',
+        ]);
+        $this->upsertPermission('alerts.rules.manage', [
+            'type' => 'button',
+            'parent_id' => $alertsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 186,
+            'i18n_key' => 'alerts.rules.manage',
+        ]);
+        $this->upsertPermission('alerts.logs.view', [
+            'type' => 'button',
+            'parent_id' => $alertsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 187,
+            'i18n_key' => 'alerts.logs.view',
+        ]);
+
         // IAM group
         $iam = $this->upsertPermission('iam', [
             'type' => 'menu',

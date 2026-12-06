@@ -22,6 +22,8 @@ class CatalogProductResource extends JsonResource
         /** @var array<string, mixed> $readiness */
         $readiness = app(RetailReadinessEvaluator::class)->evaluate($this->resource);
 
+        $guardExecution = $this->resource->getAttribute('guard_execution');
+
         return [
             'id' => (int) $this->id,
             'tenant_id' => (int) $this->tenant_id,
@@ -52,6 +54,9 @@ class CatalogProductResource extends JsonResource
             'auto_pause_on_stockout' => (bool) $this->auto_pause_on_stockout,
             'last_checked_at' => $this->last_checked_at?->utc()->toIso8601ZuluString(),
             'readiness' => $readiness,
+            'active_ad_items_count' => isset($this->active_ad_items_count) ? (int) $this->active_ad_items_count : null,
+            'guard_paused_ad_items_count' => isset($this->guard_paused_ad_items_count) ? (int) $this->guard_paused_ad_items_count : null,
+            'guard_execution' => $this->when(is_array($guardExecution), $guardExecution),
             'created_at' => $this->created_at?->utc()->toIso8601ZuluString(),
             'updated_at' => $this->updated_at?->utc()->toIso8601ZuluString(),
         ];

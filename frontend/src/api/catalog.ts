@@ -16,6 +16,7 @@ import type {
   CatalogReadinessResultItem,
   ReadinessVerdict,
 } from '@/types/phase2';
+import type { BuyBoxPatrolPayload, BuyBoxPatrolResult } from '@/types/phase4';
 
 function isReadinessVerdict(value: unknown): value is ReadinessVerdict {
   if (typeof value !== 'object' || value === null) {
@@ -140,6 +141,17 @@ export async function updateCatalogGuard(
   return requestPatch<CatalogProductItem>(
     `/catalog/products/${id}/guard`,
     payload,
+    buildRequestConfig(options, undefined, true),
+  );
+}
+
+export async function patrolBuyBoxGuard(
+  payload?: BuyBoxPatrolPayload,
+  options?: ApiRequestOptions,
+): Promise<BuyBoxPatrolResult> {
+  return requestPost<BuyBoxPatrolResult>(
+    '/catalog/products/guard/patrol',
+    payload ?? {},
     buildRequestConfig(options, undefined, true),
   );
 }

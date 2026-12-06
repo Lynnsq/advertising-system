@@ -8,12 +8,18 @@ use App\Domain\Tenancy\DataScopeResolver;
 use App\Domain\Tenancy\ResolvedDataScope;
 use App\Models\AdAccount;
 use App\Models\AdCampaign;
+use App\Models\AdCreative;
 use App\Models\AdGroup;
 use App\Models\AdItem;
 use App\Models\AdKeyword;
 use App\Models\AdNegativeKeyword;
+use App\Models\AdPlatform;
+use App\Models\AlertLog;
+use App\Models\AlertRule;
 use App\Models\CatalogProduct;
+use App\Models\DaypartingSchedule;
 use App\Models\Scopes\TenantScope;
+use App\Models\Store;
 use App\Models\User;
 
 class AdScopeGuard
@@ -170,6 +176,276 @@ class AdScopeGuard
         return $this->allowsAccountDimensions($scope, (int) $negativeKeyword->ad_account_id, false);
     }
 
+    public function allowsDaypartingSchedule(User $user, DaypartingSchedule $schedule): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $schedule->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->dataScopeResolver->resolveForUser($user, (int) $schedule->tenant_id);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($this->isCompletelyEmptyScope($scope)) {
+            return false;
+        }
+
+        if ($scope->campaignIds !== [] && ! in_array((int) $schedule->campaign_id, $scope->campaignIds, true)) {
+            return false;
+        }
+
+        return $this->allowsAccountDimensions($scope, (int) $schedule->ad_account_id, false);
+    }
+
+    public function allowsAlertRule(User $user, AlertRule $rule): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $rule->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->dataScopeResolver->resolveForUser($user, (int) $rule->tenant_id);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($rule->ad_account_id === null) {
+            return false;
+        }
+
+        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+            return false;
+        }
+
+        return $this->allowsAccountDimensions($scope, (int) $rule->ad_account_id, false);
+    }
+
+    public function allowsAlertLog(User $user, AlertLog $log): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $log->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->dataScopeResolver->resolveForUser($user, (int) $log->tenant_id);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($log->ad_account_id === null) {
+            return false;
+        }
+
+        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+            return false;
+        }
+
+        return $this->allowsAccountDimensions($scope, (int) $log->ad_account_id, false);
+    }
+
+    public function allowsAdCreative(User $user, AdCreative $creative): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $creative->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->dataScopeResolver->resolveForUser($user, (int) $creative->tenant_id);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+            return false;
+        }
+
+        return $this->allowsAccountDimensions($scope, (int) $creative->ad_account_id, false);
+    }
+
+    /**
+     * @param  array<string, mixed>  $scopeFilter
+     */
+    public function allowsAutomationScopeFilter(User $user, array $scopeFilter): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ($user->tenant_id === null) {
+            return false;
+        }
+
+        $tenantId = (int) $user->tenant_id;
+        $scope = $this->dataScopeResolver->resolveForUser($user, $tenantId);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($this->isCompletelyEmptyScope($scope)) {
+            return false;
+        }
+
+        foreach (['ad_account_ids', 'store_ids', 'campaign_ids', 'platform_ids'] as $key) {
+            if ($this->hasInvalidNonEmptyIdFilter($scopeFilter[$key] ?? null)) {
+                return false;
+            }
+        }
+
+        $adAccountIds = $this->normalizePositiveIntList($scopeFilter['ad_account_ids'] ?? null);
+        $storeIds = $this->normalizePositiveIntList($scopeFilter['store_ids'] ?? null);
+        $campaignIds = $this->normalizePositiveIntList($scopeFilter['campaign_ids'] ?? null);
+        $platformIds = $this->normalizePositiveIntList($scopeFilter['platform_ids'] ?? null);
+
+        if ($adAccountIds === [] && $storeIds === [] && $campaignIds === [] && $platformIds === []) {
+            return false;
+        }
+
+        if ($campaignIds !== []) {
+            /** @var array<int, AdCampaign> $campaigns */
+            $campaigns = $this->dataScopeResolver->withoutAdDataScope(
+                static fn (): array => AdCampaign::withoutGlobalScope(TenantScope::class)
+                    ->whereIn('id', $campaignIds)
+                    ->get()
+                    ->keyBy('id')
+                    ->all(),
+            );
+
+            foreach ($campaignIds as $campaignId) {
+                $campaign = $campaigns[$campaignId] ?? null;
+                if (! $campaign instanceof AdCampaign || (int) $campaign->tenant_id !== $tenantId) {
+                    return false;
+                }
+                if (! $this->allowsCampaign($user, $campaign)) {
+                    return false;
+                }
+            }
+        }
+
+        if ($adAccountIds !== []) {
+            if ($scope->campaignIds !== [] && $campaignIds === []) {
+                return false;
+            }
+
+            /** @var array<int, AdAccount> $accounts */
+            $accounts = $this->dataScopeResolver->withoutAdDataScope(
+                static fn (): array => AdAccount::withoutGlobalScope(TenantScope::class)
+                    ->whereIn('id', $adAccountIds)
+                    ->get()
+                    ->keyBy('id')
+                    ->all(),
+            );
+
+            foreach ($adAccountIds as $adAccountId) {
+                $account = $accounts[$adAccountId] ?? null;
+                if (! $account instanceof AdAccount || (int) $account->tenant_id !== $tenantId) {
+                    return false;
+                }
+                if (! $this->dataScopeResolver->allowsAdAccount($user, $account)) {
+                    return false;
+                }
+            }
+        }
+
+        if ($storeIds !== []) {
+            if ($adAccountIds === [] && $campaignIds === [] && $scope->campaignIds !== []) {
+                return false;
+            }
+
+            /** @var array<int, Store> $stores */
+            $stores = $this->dataScopeResolver->withoutAdDataScope(
+                static fn (): array => Store::withoutGlobalScope(TenantScope::class)
+                    ->whereIn('id', $storeIds)
+                    ->get()
+                    ->keyBy('id')
+                    ->all(),
+            );
+
+            foreach ($storeIds as $storeId) {
+                $store = $stores[$storeId] ?? null;
+                if (! $store instanceof Store || (int) $store->tenant_id !== $tenantId) {
+                    return false;
+                }
+                if (! $this->dataScopeResolver->allowsStore($user, $store)) {
+                    return false;
+                }
+            }
+
+            if ($adAccountIds === [] && $campaignIds === [] && $scope->adAccountIds !== []) {
+                $hasDisallowedAccountInStore = $this->dataScopeResolver->withoutAdDataScope(
+                    static fn (): bool => AdAccount::withoutGlobalScope(TenantScope::class)
+                        ->where('tenant_id', $tenantId)
+                        ->whereIn('store_id', $storeIds)
+                        ->whereNotIn('id', $scope->adAccountIds)
+                        ->exists(),
+                );
+
+                if ($hasDisallowedAccountInStore) {
+                    return false;
+                }
+            }
+        }
+
+        if ($platformIds !== []) {
+            $existingPlatformCount = AdPlatform::query()
+                ->whereIn('id', $platformIds)
+                ->count();
+
+            if ($existingPlatformCount !== count($platformIds)) {
+                return false;
+            }
+
+            if ($scope->platformIds !== []) {
+                foreach ($platformIds as $platformId) {
+                    if (! in_array($platformId, $scope->platformIds, true)) {
+                        return false;
+                    }
+                }
+            }
+
+            if ($storeIds === [] && $adAccountIds === [] && $campaignIds === []) {
+                if ($scope->campaignIds !== []) {
+                    return false;
+                }
+
+                if ($scope->storeIds !== [] || $scope->adAccountIds !== []) {
+                    $allowedAccountIds = $this->dataScopeResolver->allowedAdAccountIds($user, $tenantId) ?? [];
+
+                    if ($allowedAccountIds === []) {
+                        return false;
+                    }
+
+                    $hasDisallowedAccountOnPlatform = $this->dataScopeResolver->withoutAdDataScope(
+                        static fn (): bool => AdAccount::withoutGlobalScope(TenantScope::class)
+                            ->where('tenant_id', $tenantId)
+                            ->whereIn('platform_id', $platformIds)
+                            ->whereNotIn('id', $allowedAccountIds)
+                            ->exists(),
+                    );
+
+                    if ($hasDisallowedAccountOnPlatform) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
     private function allowsAccountDimensions(
         ResolvedDataScope $scope,
         int $adAccountId,
@@ -212,5 +488,46 @@ class AdScopeGuard
             && $scope->adAccountIds === []
             && $scope->skuList === []
             && $scope->campaignIds === [];
+    }
+
+    private function hasInvalidNonEmptyIdFilter(mixed $raw): bool
+    {
+        if ($raw === null || $raw === [] || $raw === '') {
+            return false;
+        }
+
+        if (! is_array($raw)) {
+            return ! (is_numeric($raw) && (int) $raw > 0);
+        }
+
+        foreach ($raw as $item) {
+            if (! is_numeric($item) || (int) $item <= 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizePositiveIntList(mixed $raw): array
+    {
+        if (is_numeric($raw) && (int) $raw > 0) {
+            return [(int) $raw];
+        }
+
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $ids = array_values(array_unique(array_map(
+            static fn (mixed $value): int => (int) $value,
+            array_filter($raw, static fn (mixed $value): bool => is_numeric($value) && (int) $value > 0),
+        )));
+        sort($ids);
+
+        return $ids;
     }
 }

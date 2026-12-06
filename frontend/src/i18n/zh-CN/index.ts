@@ -1,5 +1,6 @@
 import phase2ZhCN from './phase2';
 import phase3ZhCN from './phase3';
+import phase4ZhCN from './phase4';
 
 const zhCN = {
   app: {
@@ -162,6 +163,7 @@ const zhCN = {
     system_health: '健康诊断',
     ...phase2ZhCN.menu,
     ...phase3ZhCN.menu,
+    ...phase4ZhCN.menu,
   },
   overview: {
     pageTitle: '多租户 IAM 与权限总览中心',
@@ -571,7 +573,10 @@ const zhCN = {
     },
   },
   proTable: phase2ZhCN.proTable,
-  ads: phase2ZhCN.ads,
+  ads: {
+    ...phase2ZhCN.ads,
+    creatives: phase4ZhCN.creatives,
+  },
   catalog: phase2ZhCN.catalog,
   tasks: phase2ZhCN.tasks,
   phase2: {
@@ -585,6 +590,12 @@ const zhCN = {
   analytics: phase3ZhCN.analytics,
   charts: phase3ZhCN.charts,
   phase3: phase3ZhCN,
+  automation: phase4ZhCN.automation,
+  dayparting: phase4ZhCN.dayparting,
+  alerts: phase4ZhCN.alerts,
+  creatives: phase4ZhCN.creatives,
+  buyBoxGuard: phase4ZhCN.buyBoxGuard,
+  phase4: phase4ZhCN,
 };
 
 export default zhCN;
