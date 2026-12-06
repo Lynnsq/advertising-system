@@ -33,6 +33,11 @@ class TenantRoleProvisioner
             $operatorPermissionNames = Permission::query()
                 ->whereIn('name', [
                     'dashboard.view',
+                    'analytics',
+                    'analytics.drilldown.view',
+                    'analytics.placements.view',
+                    'analytics.quadrant.view',
+                    'analytics.funnel.view',
                     'ads',
                     'ads.campaigns.view',
                     'ads.campaigns.manage',
@@ -65,6 +70,11 @@ class TenantRoleProvisioner
             $analystPermissionNames = Permission::query()
                 ->whereIn('name', [
                     'dashboard.view',
+                    'analytics',
+                    'analytics.drilldown.view',
+                    'analytics.placements.view',
+                    'analytics.quadrant.view',
+                    'analytics.funnel.view',
                     'ads',
                     'ads.campaigns.view',
                     'ads.ad_groups.view',
