@@ -27,7 +27,7 @@ return new class extends Migration
             $table->json('base_bid_snapshot')->nullable();
             $table->decimal('last_applied_multiplier', 12, 4)->nullable();
             $table->boolean('is_enabled')->default(true);
-            $table->string('last_applied_hour', 32)->nullable();
+            $table->string('last_applied_hour', 64)->nullable();
             $table->timestamp('last_applied_at')->nullable();
             $table->string('seed_key', 128)->nullable();
             $table->timestamps();
