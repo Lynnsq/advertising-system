@@ -142,4 +142,20 @@ class AdCampaign extends Model
     {
         return $this->hasMany(AdSearchTermMetric::class, 'campaign_id');
     }
+
+    /**
+     * @return HasMany<AdCreative, $this>
+     */
+    public function creatives(): HasMany
+    {
+        return $this->hasMany(AdCreative::class, 'campaign_id');
+    }
+
+    /**
+     * @return HasMany<DaypartingSchedule, $this>
+     */
+    public function daypartingSchedules(): HasMany
+    {
+        return $this->hasMany(DaypartingSchedule::class, 'campaign_id');
+    }
 }

@@ -42,4 +42,45 @@ return [
         'sb_min_total_budget' => '100.00',
         'max_multiplier_pct' => '900.0000',
     ],
+
+    'dayparting' => [
+        'min_multiplier' => '0.1000',
+        'max_multiplier' => '3.0000',
+        'supported_timezones' => [
+            'America/Los_Angeles',
+            'America/New_York',
+        ],
+    ],
+
+    'creatives' => [
+        'sb_banner' => [
+            'min_width' => 1200,
+            'min_height' => 628,
+            'max_headline_length' => 45,
+            'max_brand_name_length' => 35,
+            'max_file_size_kb' => 5120,
+            'allowed_formats' => ['jpg', 'jpeg', 'png'],
+            'require_logo_url' => true,
+            'require_https_urls' => true,
+        ],
+        'sv_video' => [
+            'min_width' => 1280,
+            'min_height' => 720,
+            'aspect_ratio' => '16:9',
+            'min_duration_sec' => 6,
+            'max_duration_sec' => 45,
+            'max_file_size_kb' => 512000,
+            'allowed_formats' => ['mp4', 'mov'],
+            'require_https_urls' => true,
+        ],
+        'prohibited_claims' => [
+            '#1',
+            'best seller',
+            'bestseller',
+            'guaranteed',
+            'miracle',
+            '100% free',
+            'cure',
+        ],
+    ],
 ];
