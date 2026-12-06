@@ -425,10 +425,7 @@ async function handleToggleGuard(record: CatalogProductItem, nextVal: boolean): 
 }
 
 async function handlePatrol(dryRun: boolean): Promise<void> {
-  if (isPatrolling.value) {
-    return;
-  }
-  if (!dryRun && !canManage.value) {
+  if (isPatrolling.value || !canManage.value) {
     return;
   }
   if (dryRun) {
@@ -669,6 +666,7 @@ onMounted(async () => {
       </div>
       <div class="header-actions">
         <a-button
+          v-permission="'catalog.products.manage'"
           size="small"
           :disabled="requiresTenantSelection || products.length === 0"
           :loading="patrollingDryRun"
@@ -838,6 +836,7 @@ onMounted(async () => {
           </a-button>
 
           <a-button
+            v-permission="'catalog.products.manage'"
             size="small"
             :loading="patrollingDryRun"
             :disabled="selectedNumericIds.length === 0"
