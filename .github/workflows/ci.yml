@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend:
+    name: Backend (PHP 8.4 / Laravel 12)
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_secret
+          MYSQL_DATABASE: advertising_system_testing
+          MYSQL_USER: ad_user
+          MYSQL_PASSWORD: ad_secret
+        ports:
+          - 3306:3306
+        options: >-
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_unicode_ci
+          --default-storage-engine=INNODB
+          --health-cmd="mysqladmin ping -h localhost -uroot -proot_secret"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: advertising_system_testing
+      DB_USERNAME: ad_user
+      DB_PASSWORD: ad_secret
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, redis, bcmath, zip, pcntl, mbstring, xml
+          tools: composer:v2
+          coverage: none
+
+      - name: Install Composer dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Check code style (Laravel Pint)
+        working-directory: backend
+        run: ./vendor/bin/pint --test
+
+      - name: Prepare environment & application key
+        working-directory: backend
+        run: |
+          cp -n .env.example .env || true
+          php artisan key:generate --force
+
+      - name: Verify migration rollback, re-migration & seeder idempotency
+        working-directory: backend
+        run: |
+          php artisan migrate --force --no-interaction
+          php artisan migrate:rollback --force --no-interaction
+          php artisan migrate --force --no-interaction
+          php artisan db:seed --force --no-interaction
+          php artisan db:seed --force --no-interaction
+
+      - name: Run PHPUnit test suite
+        working-directory: backend
+        run: php artisan test
+
+  frontend:
+    name: Frontend (Node 22 / Vue 3 + TypeScript)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install npm dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type check (vue-tsc)
+        working-directory: frontend
+        run: npm run type-check
+
+      - name: Build production bundle (Vite)
+        working-directory: frontend
+        run: npm run build
