@@ -13,6 +13,7 @@ use App\Domain\Ads\AdRequestContext;
 use App\Domain\Ads\AdScopeGuard;
 use App\Domain\Ads\BulkAdMutationService;
 use App\Domain\Ads\CampaignCloneService;
+use App\Domain\Approval\ApprovalService;
 use App\Domain\Audit\AuditLogger;
 use App\Domain\Tenancy\DataScopeResolver;
 use App\Domain\Tenancy\TenantContext;
@@ -26,17 +27,21 @@ use App\Http\Requests\Ads\StoreCampaignRequest;
 use App\Http\Requests\Ads\UpdateCampaignMultipliersRequest;
 use App\Http\Requests\Ads\UpdateCampaignRequest;
 use App\Http\Resources\Ads\AdCampaignResource;
+use App\Http\Resources\Approvals\ApprovalRequestResource;
 use App\Models\AdAccount;
 use App\Models\AdCampaign;
 use App\Models\AdGroup;
+use App\Models\ApprovalRequest;
 use App\Models\User;
 use App\Support\ApiResponse;
 use App\Support\MetricsCalculator;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class CampaignController extends Controller
 {
@@ -73,13 +78,14 @@ class CampaignController extends Controller
         private readonly MultiplierCalculator $multiplierCalculator,
         private readonly MetricsCalculator $metricsCalculator,
         private readonly AuditLogger $auditLogger,
+        private readonly ApprovalService $approvalService,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
         $query = AdCampaign::query()
             ->with(['platform', 'adAccount.store', 'adAccount.owner'])
-            ->withCount('adGroups');
+            ->withCount(['adGroups', 'dssLineItems']);
 
         $keyword = $request->query('keyword');
         if (is_string($keyword) && trim($keyword) !== '') {
@@ -224,7 +230,7 @@ class CampaignController extends Controller
         /** @var AdCampaign $fresh */
         $fresh = $result['entity'];
         $fresh->load(['platform', 'adAccount.store', 'adAccount.owner']);
-        $fresh->loadCount('adGroups');
+        $fresh->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($fresh, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -301,14 +307,37 @@ class CampaignController extends Controller
             $attributes['extra_attributes'] = $extra;
         }
 
+        $tenantId = (int) $resolved->tenant_id;
+        $this->validateCampaignUpdateAttributes($resolved, $attributes, $tenantId);
+
+        $idempotencyKey = $this->requestContext->resolveIdempotencyKey($request);
+        $syncOptions = $this->buildSyncOptions($request, $this->requestContext);
+
+        $approval = $this->approvalService->evaluateCampaignMutation(
+            user: $user,
+            campaign: $resolved,
+            attributes: $attributes,
+            actionType: 'campaign_budget_increase',
+            idempotencyKey: $idempotencyKey,
+            options: $syncOptions,
+        );
+
+        if ($approval instanceof ApprovalRequest) {
+            return ApiResponse::success([
+                'approval_required' => true,
+                'execution_status' => 'pending_approval',
+                'approval_request' => (new ApprovalRequestResource($approval))->resolve($request),
+            ], 'pending_approval', 202);
+        }
+
         try {
             $result = $this->mutationService->inlineUpdate(
                 entity: $resolved,
                 adAccountId: (int) $resolved->ad_account_id,
                 entityType: 'campaign',
                 attributesToSave: $attributes,
-                idempotencyKey: $this->requestContext->resolveIdempotencyKey($request),
-                options: $this->buildSyncOptions($request, $this->requestContext),
+                idempotencyKey: $idempotencyKey,
+                options: $syncOptions,
             );
         } catch (IdempotencyConflictException $e) {
             return $this->conflictResponse($e);
@@ -317,7 +346,7 @@ class CampaignController extends Controller
         /** @var AdCampaign $fresh */
         $fresh = $result['entity'];
         $fresh->load(['platform', 'adAccount.store', 'adAccount.owner']);
-        $fresh->loadCount('adGroups');
+        $fresh->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($fresh, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -386,10 +415,33 @@ class CampaignController extends Controller
             default => throw ValidationException::withMessages(['field' => ["Inline edit field '{$field}' is not supported for campaigns."]]),
         };
 
+        $this->validateCampaignUpdateAttributes($resolved, $attributes, (int) $resolved->tenant_id);
+
         $idempotencyKey = $this->requestContext->resolveIdempotencyKey(
             $request,
             is_string($validated['idempotency_key'] ?? null) ? $validated['idempotency_key'] : null,
         );
+        $options = [
+            ...$this->buildSyncOptions($request, $this->requestContext),
+            'audit_action' => "inline_update_campaign_{$field}",
+        ];
+
+        $approval = $this->approvalService->evaluateCampaignMutation(
+            user: $user,
+            campaign: $resolved,
+            attributes: $attributes,
+            actionType: 'campaign_budget_increase',
+            idempotencyKey: $idempotencyKey,
+            options: $options,
+        );
+
+        if ($approval instanceof ApprovalRequest) {
+            return ApiResponse::success([
+                'approval_required' => true,
+                'execution_status' => 'pending_approval',
+                'approval_request' => (new ApprovalRequestResource($approval))->resolve($request),
+            ], 'pending_approval', 202);
+        }
 
         try {
             $result = $this->mutationService->inlineUpdate(
@@ -398,10 +450,7 @@ class CampaignController extends Controller
                 entityType: 'campaign',
                 attributesToSave: $attributes,
                 idempotencyKey: $idempotencyKey,
-                options: [
-                    ...$this->buildSyncOptions($request, $this->requestContext),
-                    'audit_action' => "inline_update_campaign_{$field}",
-                ],
+                options: $options,
             );
         } catch (IdempotencyConflictException $e) {
             return $this->conflictResponse($e);
@@ -410,7 +459,7 @@ class CampaignController extends Controller
         /** @var AdCampaign $fresh */
         $fresh = $result['entity'];
         $fresh->load(['platform', 'adAccount.store', 'adAccount.owner']);
-        $fresh->loadCount('adGroups');
+        $fresh->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($fresh, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -444,7 +493,7 @@ class CampaignController extends Controller
         /** @var AdCampaign $fresh */
         $fresh = $result['entity'];
         $fresh->load(['platform', 'adAccount.store', 'adAccount.owner']);
-        $fresh->loadCount('adGroups');
+        $fresh->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($fresh, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -507,7 +556,7 @@ class CampaignController extends Controller
         /** @var AdCampaign $fresh */
         $fresh = $result['entity'];
         $fresh->load(['platform', 'adAccount.store', 'adAccount.owner']);
-        $fresh->loadCount('adGroups');
+        $fresh->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($fresh, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -600,6 +649,7 @@ class CampaignController extends Controller
         }
 
         $clonedCampaign = $result['campaign'];
+        $clonedCampaign->loadCount(['adGroups', 'dssLineItems']);
         $this->attachMetricsToModel($clonedCampaign, 'campaign', $request, $this->metricsAggregator, $this->requestContext);
 
         return $this->respondFromMutationResult(
@@ -615,10 +665,89 @@ class CampaignController extends Controller
         $user = $request->user();
         $validated = $request->validated();
 
+        $action = strtolower(trim((string) ($validated['action'] ?? '')));
+        $allowedActions = ['enable', 'pause', 'delete', 'set_daily_budget', 'adjust_daily_budget_pct', 'adjust_daily_budget_fixed'];
+        if (! in_array($action, $allowedActions, true)) {
+            throw ValidationException::withMessages([
+                'action' => ["Action '{$action}' is not supported for campaigns."],
+            ]);
+        }
+
+        $valueType = isset($validated['value_type']) && is_string($validated['value_type'])
+            ? strtolower(trim($validated['value_type']))
+            : null;
+        $value = $validated['value'] ?? null;
+
+        if (! in_array($action, ['enable', 'pause', 'delete'], true)) {
+            if ($value === null || $value === '') {
+                throw ValidationException::withMessages([
+                    'value' => ['Value is required for this batch action.'],
+                ]);
+            }
+
+            try {
+                $this->metricsCalculator->normalizeDecimal(is_numeric($value) ? $value : (string) $value, 4);
+            } catch (InvalidArgumentException) {
+                throw ValidationException::withMessages([
+                    'value' => ['Value must be a valid decimal number.'],
+                ]);
+            }
+        }
+
+        $uniqueIds = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => (int) $id, (array) ($validated['ids'] ?? [])),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($uniqueIds === []) {
+            throw ValidationException::withMessages(['ids' => ['At least one valid target ID is required.']]);
+        }
+
+        $campaignsById = $this->dataScopeResolver->withoutAdDataScope(
+            static fn () => AdCampaign::query()
+                ->whereIn('id', $uniqueIds)
+                ->get()
+                ->keyBy('id'),
+        );
+
+        /** @var list<AdCampaign> $orderedCampaigns */
+        $orderedCampaigns = [];
+        foreach ($uniqueIds as $id) {
+            $campaign = $campaignsById->get($id);
+            if (! $campaign instanceof AdCampaign) {
+                throw (new ModelNotFoundException)->setModel(AdCampaign::class, [$id]);
+            }
+
+            if (! $this->scopeGuard->allowsCampaign($user, $campaign)) {
+                throw new AccessDeniedHttpException('Insufficient data scope for one or more selected entities.');
+            }
+
+            $orderedCampaigns[] = $campaign;
+        }
+
         $idempotencyKey = $this->requestContext->resolveIdempotencyKey(
             $request,
             is_string($validated['idempotency_key'] ?? null) ? $validated['idempotency_key'] : null,
         );
+        $syncOptions = $this->buildSyncOptions($request, $this->requestContext);
+
+        $approval = $this->approvalService->evaluateCampaignBatchMutation(
+            user: $user,
+            campaigns: $orderedCampaigns,
+            action: $action,
+            valueType: $valueType,
+            value: $value,
+            idempotencyKey: $idempotencyKey,
+            options: $syncOptions,
+        );
+
+        if ($approval instanceof ApprovalRequest) {
+            return ApiResponse::success([
+                'approval_required' => true,
+                'execution_status' => 'pending_approval',
+                'approval_request' => (new ApprovalRequestResource($approval))->resolve($request),
+            ], 'pending_approval', 202);
+        }
 
         try {
             $response = $this->bulkMutationService->handle(
@@ -626,7 +755,7 @@ class CampaignController extends Controller
                 entityType: 'campaigns',
                 payload: $validated,
                 idempotencyKey: $idempotencyKey,
-                options: $this->buildSyncOptions($request, $this->requestContext),
+                options: $syncOptions,
             );
         } catch (IdempotencyConflictException $e) {
             return $this->conflictResponse($e);
@@ -645,8 +774,49 @@ class CampaignController extends Controller
             scopeCheck: fn (User $u, AdCampaign $c): bool => $this->scopeGuard->allowsCampaign($u, $c),
             dataScopeResolver: $this->dataScopeResolver,
             notFoundMessage: 'Campaign not found',
-            withCount: ['adGroups'],
+            withCount: ['adGroups', 'dssLineItems'],
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function validateCampaignUpdateAttributes(AdCampaign $campaign, array $attributes, int $tenantId): void
+    {
+        if (array_key_exists('daily_budget', $attributes) || array_key_exists('total_budget', $attributes)) {
+            $dailyRaw = $attributes['daily_budget'] ?? $campaign->daily_budget;
+            $totalRaw = array_key_exists('total_budget', $attributes)
+                ? $attributes['total_budget']
+                : $campaign->total_budget;
+
+            $budgetErrors = $this->ruleValidator->validateCampaignBudgets(
+                campaignType: (string) $campaign->campaign_type,
+                dailyBudget: is_numeric($dailyRaw) ? $dailyRaw : (string) $dailyRaw,
+                totalBudget: $totalRaw === null || $totalRaw === '' ? null : (is_numeric($totalRaw) ? $totalRaw : (string) $totalRaw),
+                tenantId: $tenantId,
+            );
+
+            if ($budgetErrors !== []) {
+                $errorField = array_key_exists('daily_budget', $attributes) ? 'daily_budget' : 'total_budget';
+                throw ValidationException::withMessages([$errorField => $budgetErrors]);
+            }
+        }
+
+        if (isset($attributes['extra_attributes']) && is_array($attributes['extra_attributes'])) {
+            $placements = is_array($attributes['extra_attributes']['placement_multipliers'] ?? null)
+                ? $attributes['extra_attributes']['placement_multipliers']
+                : [];
+            $platforms = is_array($attributes['extra_attributes']['platform_multipliers'] ?? null)
+                ? $attributes['extra_attributes']['platform_multipliers']
+                : [];
+
+            if ($placements !== [] || $platforms !== []) {
+                $multiplierErrors = $this->ruleValidator->validateMultipliers($placements, $platforms, $tenantId);
+                if ($multiplierErrors !== []) {
+                    throw ValidationException::withMessages(['multipliers' => $multiplierErrors]);
+                }
+            }
+        }
     }
 
     /**

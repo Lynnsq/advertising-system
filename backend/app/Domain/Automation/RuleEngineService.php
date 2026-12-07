@@ -10,6 +10,7 @@ use App\Domain\AdPlatform\Exceptions\PlatformSyncException;
 use App\Domain\AdPlatform\WalmartRuleValidator;
 use App\Domain\Ads\AdMetricsAggregator;
 use App\Domain\Ads\AdScopeGuard;
+use App\Domain\Approval\ApprovalService;
 use App\Domain\Audit\AuditLogger;
 use App\Domain\Audit\EventAnnotationRecorder;
 use App\Domain\Tenancy\DataScopeResolver;
@@ -133,6 +134,8 @@ class RuleEngineService
 
                 $rule->forceFill(['last_run_at' => $now])->save();
 
+                app(ApprovalService::class)->createForAutomationRuleRun($rule, $run, $actor);
+
                 return $run->fresh(['rule', 'triggeredBy', 'decidedBy']) ?? $run;
             }
 
@@ -196,7 +199,11 @@ class RuleEngineService
                 actor: $approver,
             );
 
-            return $this->executeRun($fresh, $approver);
+            $executed = $this->executeRun($fresh, $approver);
+
+            app(ApprovalService::class)->syncRuleRunDecision($executed, 'executed', $approver, $note);
+
+            return $executed;
         });
     }
 
@@ -234,6 +241,8 @@ class RuleEngineService
                 tenantId: $tenantId,
                 actor: $approver,
             );
+
+            app(ApprovalService::class)->syncRuleRunDecision($fresh, 'rejected', $approver, $note);
 
             return $fresh;
         });

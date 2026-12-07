@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Domain\Tenancy;
 
 use App\Models\AdAccount;
+use App\Models\AdCampaign;
 use App\Models\CatalogProduct;
 use App\Models\DataPermissionScope;
 use App\Models\Scopes\TenantScope;
 use App\Models\Store;
 use App\Models\User;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -142,7 +144,7 @@ class DataScopeResolver
             return true;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
@@ -154,12 +156,66 @@ class DataScopeResolver
             return false;
         }
 
-        if ($scope->storeIds === [] && $scope->adAccountIds !== []) {
-            return $this->withoutAdDataScope(static fn (): bool => AdAccount::withoutGlobalScope(TenantScope::class)
-                ->where('tenant_id', $store->tenant_id)
-                ->where('store_id', $store->id)
-                ->whereIn('id', $scope->adAccountIds)
-                ->exists());
+        $tenantId = (int) $store->tenant_id;
+        $storeId = (int) $store->id;
+
+        if (($scope->storeIds === [] && $scope->adAccountIds !== []) || $scope->campaignIds !== []) {
+            $hasMatchingAccount = $this->withoutAdDataScope(static function () use ($tenantId, $storeId, $scope): bool {
+                $query = AdAccount::withoutGlobalScope(TenantScope::class)
+                    ->where('tenant_id', $tenantId)
+                    ->where('store_id', $storeId);
+
+                if ($scope->adAccountIds !== []) {
+                    $query->whereIn('id', $scope->adAccountIds);
+                }
+
+                if ($scope->campaignIds !== []) {
+                    $query->whereIn('id', static function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                        $sub->select('ad_account_id')
+                            ->from('ad_campaigns')
+                            ->where('tenant_id', $tenantId)
+                            ->whereNull('deleted_at')
+                            ->whereIn('id', $scope->campaignIds);
+                    });
+                }
+
+                return $query->exists();
+            });
+
+            if (! $hasMatchingAccount) {
+                return false;
+            }
+        }
+
+        if ($scope->skuList !== []) {
+            $hasMatchingSku = $this->withoutAdDataScope(static function () use ($tenantId, $storeId, $scope): bool {
+                $inCatalog = CatalogProduct::withoutGlobalScope(TenantScope::class)
+                    ->where('tenant_id', $tenantId)
+                    ->where('store_id', $storeId)
+                    ->whereIn('sku', $scope->skuList)
+                    ->exists();
+
+                if ($inCatalog) {
+                    return true;
+                }
+
+                return AdAccount::withoutGlobalScope(TenantScope::class)
+                    ->where('tenant_id', $tenantId)
+                    ->where('store_id', $storeId)
+                    ->when($scope->adAccountIds !== [], static fn ($q) => $q->whereIn('id', $scope->adAccountIds))
+                    ->whereIn('id', static function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                        $sub->select('ad_account_id')
+                            ->from('ad_items')
+                            ->where('tenant_id', $tenantId)
+                            ->whereNull('deleted_at')
+                            ->whereIn('sku', $scope->skuList);
+                    })
+                    ->exists();
+            });
+
+            if (! $hasMatchingSku) {
+                return false;
+            }
         }
 
         return true;
@@ -181,7 +237,7 @@ class DataScopeResolver
             return true;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
@@ -195,6 +251,47 @@ class DataScopeResolver
 
         if ($scope->adAccountIds !== [] && ! in_array((int) $adAccount->id, $scope->adAccountIds, true)) {
             return false;
+        }
+
+        $tenantId = (int) $adAccount->tenant_id;
+        $accountId = (int) $adAccount->id;
+
+        if ($scope->campaignIds !== []) {
+            $hasCampaign = $this->withoutAdDataScope(static fn (): bool => AdCampaign::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $tenantId)
+                ->where('ad_account_id', $accountId)
+                ->whereIn('id', $scope->campaignIds)
+                ->exists());
+
+            if (! $hasCampaign) {
+                return false;
+            }
+        }
+
+        if ($scope->skuList !== []) {
+            $storeId = (int) $adAccount->store_id;
+            $hasSku = $this->withoutAdDataScope(static function () use ($tenantId, $accountId, $storeId, $scope): bool {
+                $hasAdItem = DB::table('ad_items')
+                    ->where('tenant_id', $tenantId)
+                    ->where('ad_account_id', $accountId)
+                    ->whereNull('deleted_at')
+                    ->whereIn('sku', $scope->skuList)
+                    ->exists();
+
+                if ($hasAdItem) {
+                    return true;
+                }
+
+                return CatalogProduct::withoutGlobalScope(TenantScope::class)
+                    ->where('tenant_id', $tenantId)
+                    ->where('store_id', $storeId)
+                    ->whereIn('sku', $scope->skuList)
+                    ->exists();
+            });
+
+            if (! $hasSku) {
+                return false;
+            }
         }
 
         return true;
@@ -229,12 +326,7 @@ class DataScopeResolver
             return true;
         }
 
-        if (
-            $scope->platformIds === []
-            && $scope->storeIds === []
-            && $scope->adAccountIds === []
-            && $scope->skuList === []
-        ) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
@@ -258,12 +350,30 @@ class DataScopeResolver
             }
         }
 
-        if ($scope->adAccountIds !== []) {
-            $accountMatchesStore = $this->withoutAdDataScope(static fn (): bool => AdAccount::withoutGlobalScope(TenantScope::class)
-                ->where('tenant_id', $product->tenant_id)
-                ->where('store_id', $product->store_id)
-                ->whereIn('id', $scope->adAccountIds)
-                ->exists());
+        if ($scope->adAccountIds !== [] || $scope->campaignIds !== []) {
+            $tenantId = (int) $product->tenant_id;
+            $storeId = (int) $product->store_id;
+            $accountMatchesStore = $this->withoutAdDataScope(static function () use ($tenantId, $storeId, $scope): bool {
+                $query = AdAccount::withoutGlobalScope(TenantScope::class)
+                    ->where('tenant_id', $tenantId)
+                    ->where('store_id', $storeId);
+
+                if ($scope->adAccountIds !== []) {
+                    $query->whereIn('id', $scope->adAccountIds);
+                }
+
+                if ($scope->campaignIds !== []) {
+                    $query->whereIn('id', static function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                        $sub->select('ad_account_id')
+                            ->from('ad_campaigns')
+                            ->where('tenant_id', $tenantId)
+                            ->whereNull('deleted_at')
+                            ->whereIn('id', $scope->campaignIds);
+                    });
+                }
+
+                return $query->exists();
+            });
 
             if (! $accountMatchesStore) {
                 return false;
@@ -296,7 +406,7 @@ class DataScopeResolver
             return null;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return [];
         }
 
@@ -316,12 +426,114 @@ class DataScopeResolver
                 $query->whereIn('id', $scope->adAccountIds);
             }
 
+            if ($scope->campaignIds !== []) {
+                $query->whereIn('id', static function (QueryBuilder $sub) use ($effectiveTenantId, $scope): void {
+                    $sub->select('ad_account_id')
+                        ->from('ad_campaigns')
+                        ->where('tenant_id', $effectiveTenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('id', $scope->campaignIds);
+                });
+            }
+
+            if ($scope->skuList !== []) {
+                $query->where(static function ($sub) use ($effectiveTenantId, $scope): void {
+                    $sub->whereIn('id', static function (QueryBuilder $itemSub) use ($effectiveTenantId, $scope): void {
+                        $itemSub->select('ad_account_id')
+                            ->from('ad_items')
+                            ->where('tenant_id', $effectiveTenantId)
+                            ->whereNull('deleted_at')
+                            ->whereIn('sku', $scope->skuList);
+                    })->orWhereIn('store_id', static function (QueryBuilder $prodSub) use ($effectiveTenantId, $scope): void {
+                        $prodSub->select('store_id')
+                            ->from('catalog_products')
+                            ->where('tenant_id', $effectiveTenantId)
+                            ->whereIn('sku', $scope->skuList);
+                    });
+                });
+            }
+
             return $query->orderBy('id')
                 ->pluck('id')
                 ->map(static fn (mixed $id): int => (int) $id)
                 ->values()
                 ->all();
         });
+    }
+
+    /**
+     * @return list<int>|null
+     */
+    public function allowedCampaignIds(User $user, ?int $tenantId = null): ?array
+    {
+        if ($user->is_platform_admin) {
+            return null;
+        }
+
+        $effectiveTenantId = $tenantId
+            ?? $this->tenantContext->tenantId()
+            ?? ($user->tenant_id !== null ? (int) $user->tenant_id : null);
+
+        if ($effectiveTenantId === null) {
+            return [];
+        }
+
+        $scope = $this->resolveForUser($user, $effectiveTenantId);
+
+        if ($scope->isAll()) {
+            return null;
+        }
+
+        if ($this->isCompletelyEmptyScope($scope)) {
+            return [];
+        }
+
+        $allowedAccountIds = $this->allowedAdAccountIds($user, $effectiveTenantId);
+        if ($allowedAccountIds === []) {
+            return [];
+        }
+
+        return $this->withoutAdDataScope(static function () use ($effectiveTenantId, $scope, $allowedAccountIds): array {
+            $query = AdCampaign::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $effectiveTenantId);
+
+            if ($allowedAccountIds !== null) {
+                $query->whereIn('ad_account_id', $allowedAccountIds);
+            }
+
+            if ($scope->platformIds !== []) {
+                $query->whereIn('platform_id', $scope->platformIds);
+            }
+
+            if ($scope->campaignIds !== []) {
+                $query->whereIn('id', $scope->campaignIds);
+            }
+
+            if ($scope->skuList !== []) {
+                $query->whereIn('id', static function (QueryBuilder $sub) use ($effectiveTenantId, $scope): void {
+                    $sub->select('campaign_id')
+                        ->from('ad_items')
+                        ->where('tenant_id', $effectiveTenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('sku', $scope->skuList);
+                });
+            }
+
+            return $query->orderBy('id')
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+        });
+    }
+
+    private function isCompletelyEmptyScope(ResolvedDataScope $scope): bool
+    {
+        return $scope->platformIds === []
+            && $scope->storeIds === []
+            && $scope->adAccountIds === []
+            && $scope->skuList === []
+            && $scope->campaignIds === [];
     }
 
     /**

@@ -13,6 +13,25 @@ class UpsertDataScopeRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if (is_array($this->input('sku_list'))) {
+            $normalized = [];
+            foreach ($this->input('sku_list') as $item) {
+                if (is_string($item)) {
+                    $trimmed = trim($item);
+                    if ($trimmed !== '') {
+                        $normalized[] = $trimmed;
+                    }
+                } else {
+                    $normalized[] = $item;
+                }
+            }
+
+            $this->merge(['sku_list' => array_values(array_unique($normalized, SORT_REGULAR))]);
+        }
+    }
+
     /**
      * @return array<string, array<int, mixed>>
      */
