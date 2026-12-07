@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { message } from 'ant-design-vue';
@@ -19,8 +19,11 @@ const KNOWN_SETTING_KEYS = new Set([
   'dingtalk_secret',
   'circuit_breaker_multiplier',
   'circuit_breaker_daily_spend_pct',
-  'approval_budget_increase_pct',
+  'approval_enabled',
   'approval_budget_threshold',
+  'approval_budget_increase_amount',
+  'approval_budget_increase_pct',
+  'approval_batch_pause_threshold',
   'max_effective_bid_warning',
   'max_effective_cpc_multiplier_warn',
 ]);
@@ -51,7 +54,11 @@ const formState = reactive<{
   dingtalk_webhook_url: string;
   dingtalk_secret: string;
   circuit_breaker_multiplier: number | null;
+  approval_enabled: boolean;
+  approval_budget_threshold: number | null;
+  approval_budget_increase_amount: number | null;
   approval_budget_increase_pct: number | null;
+  approval_batch_pause_threshold: number | null;
   max_effective_bid_warning: number | null;
 }>({
   code: '',
@@ -61,7 +68,11 @@ const formState = reactive<{
   dingtalk_webhook_url: '',
   dingtalk_secret: '',
   circuit_breaker_multiplier: null,
+  approval_enabled: true,
+  approval_budget_threshold: null,
+  approval_budget_increase_amount: null,
   approval_budget_increase_pct: null,
+  approval_batch_pause_threshold: null,
   max_effective_bid_warning: null,
 });
 
@@ -109,6 +120,25 @@ function toFiniteNumber(val: unknown): number | null {
   return null;
 }
 
+function toBoolean(val: unknown, fallback = true): boolean {
+  if (typeof val === 'boolean') {
+    return val;
+  }
+  if (typeof val === 'number') {
+    return val !== 0;
+  }
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') {
+      return true;
+    }
+    if (normalized === 'false' || normalized === '0') {
+      return false;
+    }
+  }
+  return fallback;
+}
+
 function hydrateFromTenant(tenant: TenantItem): void {
   const settings = tenant.settings && typeof tenant.settings === 'object' ? tenant.settings : {};
   rawSettings.value = { ...settings };
@@ -131,9 +161,15 @@ function hydrateFromTenant(tenant: TenantItem): void {
     toFiniteNumber(settings.circuit_breaker_multiplier) ??
     toFiniteNumber(settings.circuit_breaker_daily_spend_pct);
 
-  formState.approval_budget_increase_pct =
-    toFiniteNumber(settings.approval_budget_increase_pct) ??
-    toFiniteNumber(settings.approval_budget_threshold);
+  formState.approval_enabled = toBoolean(settings.approval_enabled, true);
+  formState.approval_budget_threshold = toFiniteNumber(settings.approval_budget_threshold);
+  formState.approval_budget_increase_amount = toFiniteNumber(
+    settings.approval_budget_increase_amount,
+  );
+  formState.approval_budget_increase_pct = toFiniteNumber(settings.approval_budget_increase_pct);
+  formState.approval_batch_pause_threshold = toFiniteNumber(
+    settings.approval_batch_pause_threshold,
+  );
 
   formState.max_effective_bid_warning =
     toFiniteNumber(settings.max_effective_bid_warning) ??
@@ -152,6 +188,20 @@ async function loadTenantSettings(): Promise<void> {
     message.error(extractApiError(err).message || t('common.requestFailed'));
   } finally {
     loading.value = false;
+  }
+}
+
+function setNullableNumberSetting(
+  target: Record<string, unknown>,
+  key: string,
+  value: number | null,
+): void {
+  if (value !== null) {
+    target[key] = value;
+  } else if (key in rawSettings.value) {
+    target[key] = null;
+  } else {
+    delete target[key];
   }
 }
 
@@ -197,17 +247,29 @@ function buildSettingsPayload(): Record<string, unknown> {
     delete nextSettings.circuit_breaker_multiplier;
   }
 
-  if (formState.approval_budget_increase_pct !== null) {
-    nextSettings.approval_budget_increase_pct = formState.approval_budget_increase_pct;
-    if (
-      'approval_budget_threshold' in rawSettings.value &&
-      !('approval_budget_increase_pct' in rawSettings.value)
-    ) {
-      nextSettings.approval_budget_threshold = formState.approval_budget_increase_pct;
-    }
-  } else {
-    delete nextSettings.approval_budget_increase_pct;
-  }
+  nextSettings.approval_enabled = Boolean(formState.approval_enabled);
+  setNullableNumberSetting(
+    nextSettings,
+    'approval_budget_threshold',
+    formState.approval_budget_threshold,
+  );
+  setNullableNumberSetting(
+    nextSettings,
+    'approval_budget_increase_amount',
+    formState.approval_budget_increase_amount,
+  );
+  setNullableNumberSetting(
+    nextSettings,
+    'approval_budget_increase_pct',
+    formState.approval_budget_increase_pct,
+  );
+  setNullableNumberSetting(
+    nextSettings,
+    'approval_batch_pause_threshold',
+    formState.approval_batch_pause_threshold !== null
+      ? Math.max(1, Math.trunc(formState.approval_batch_pause_threshold))
+      : null,
+  );
 
   if (formState.max_effective_bid_warning !== null) {
     nextSettings.max_effective_bid_warning = formState.max_effective_bid_warning;
@@ -262,8 +324,19 @@ async function handleSwitchTenant(tenantId: number): Promise<void> {
   }
 }
 
+watch(
+  () => [authStore.contextVersion, requiresTenantSelection.value] as const,
+  ([, needsTenant]) => {
+    if (!needsTenant) {
+      void loadTenantSettings();
+    }
+  },
+);
+
 onMounted(() => {
-  void loadTenantSettings();
+  if (!requiresTenantSelection.value) {
+    void loadTenantSettings();
+  }
 });
 </script>
 
@@ -386,7 +459,7 @@ onMounted(() => {
               />
             </a-form-item>
 
-            <div class="form-grid-3">
+            <div class="form-grid-2">
               <a-form-item
                 :label="t('settings.tenant.circuitBreakerMultiplier')"
                 name="circuit_breaker_multiplier"
@@ -395,20 +468,6 @@ onMounted(() => {
                   v-model:value="formState.circuit_breaker_multiplier"
                   :min="0"
                   :step="0.1"
-                  :disabled="!canManage"
-                  class="tabular-nums"
-                  style="width: 100%"
-                />
-              </a-form-item>
-
-              <a-form-item
-                :label="t('settings.tenant.approvalBudgetIncreasePct')"
-                name="approval_budget_increase_pct"
-              >
-                <a-input-number
-                  v-model:value="formState.approval_budget_increase_pct"
-                  :min="0"
-                  :step="5"
                   :disabled="!canManage"
                   class="tabular-nums"
                   style="width: 100%"
@@ -428,6 +487,92 @@ onMounted(() => {
                   style="width: 100%"
                 />
               </a-form-item>
+            </div>
+
+            <div class="approval-policy-box">
+              <div class="approval-policy-header">
+                <div class="approval-policy-title">{{ t('approvalSettings.sectionTitle') }}</div>
+                <div class="approval-policy-subtitle">
+                  {{ t('approvalSettings.sectionSubtitle') }}
+                </div>
+              </div>
+
+              <a-form-item
+                :label="t('approvalSettings.approvalEnabled')"
+                name="approval_enabled"
+                :extra="t('approvalSettings.approvalEnabledHint')"
+              >
+                <a-switch
+                  v-model:checked="formState.approval_enabled"
+                  :disabled="!canManage"
+                />
+              </a-form-item>
+
+              <div class="form-grid-2">
+                <a-form-item
+                  :label="t('approvalSettings.budgetThreshold')"
+                  name="approval_budget_threshold"
+                >
+                  <a-input-number
+                    v-model:value="formState.approval_budget_threshold"
+                    :min="0"
+                    :step="50"
+                    :precision="2"
+                    placeholder="1000.00"
+                    :disabled="!canManage"
+                    class="tabular-nums"
+                    style="width: 100%"
+                  />
+                </a-form-item>
+
+                <a-form-item
+                  :label="t('approvalSettings.budgetIncreaseAmount')"
+                  name="approval_budget_increase_amount"
+                >
+                  <a-input-number
+                    v-model:value="formState.approval_budget_increase_amount"
+                    :min="0"
+                    :step="50"
+                    :precision="2"
+                    placeholder="200.00"
+                    :disabled="!canManage"
+                    class="tabular-nums"
+                    style="width: 100%"
+                  />
+                </a-form-item>
+
+                <a-form-item
+                  :label="t('approvalSettings.budgetIncreasePct')"
+                  name="approval_budget_increase_pct"
+                >
+                  <a-input-number
+                    v-model:value="formState.approval_budget_increase_pct"
+                    :min="0"
+                    :step="5"
+                    :precision="2"
+                    placeholder="50.00"
+                    :disabled="!canManage"
+                    class="tabular-nums"
+                    style="width: 100%"
+                  />
+                </a-form-item>
+
+                <a-form-item
+                  :label="t('approvalSettings.batchPauseThreshold')"
+                  name="approval_batch_pause_threshold"
+                >
+                  <a-input-number
+                    v-model:value="formState.approval_batch_pause_threshold"
+                    :min="1"
+                    :step="1"
+                    :precision="0"
+                    placeholder="2"
+                    :disabled="!canManage"
+                    class="tabular-nums"
+                    style="width: 100%"
+                  />
+                </a-form-item>
+              </div>
             </div>
 
             <div v-if="extraSettingsEntries.length > 0" class="extra-settings-box">
@@ -518,10 +663,28 @@ onMounted(() => {
   gap: 12px;
 }
 
-.form-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+.approval-policy-box {
+  margin-bottom: 12px;
+  padding: 12px 14px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-subtle);
+}
+
+.approval-policy-header {
+  margin-bottom: 10px;
+}
+
+.approval-policy-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.approval-policy-subtitle {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .extra-settings-box {
@@ -560,8 +723,10 @@ onMounted(() => {
   .settings-cards-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  .form-grid-3 {
+@media (max-width: 680px) {
+  .form-grid-2 {
     grid-template-columns: 1fr;
   }
 }
