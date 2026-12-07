@@ -44,10 +44,10 @@ class AnalyticsQuadrantRequest extends AnalyticsFilterRequest
     {
         return [
             ...parent::rules(),
-            'entity_type' => ['sometimes', 'nullable', 'string', 'in:campaign,ad_group,item,keyword,account'],
+            'entity_type' => ['sometimes', 'nullable', 'string', 'in:campaign,ad_group,item,keyword,dss_line_item,account'],
             'mode' => ['sometimes', 'nullable', 'string', 'in:spend_roas,spend_acos,clicks_cvr'],
-            'x_metric' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cvr'],
-            'y_metric' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cvr'],
+            'x_metric' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cpm,cvr'],
+            'y_metric' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cpm,cvr'],
             'x_benchmark' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'y_benchmark' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:200'],

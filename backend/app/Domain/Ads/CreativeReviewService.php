@@ -103,6 +103,7 @@ class CreativeReviewService
                 format: $inferredFormat,
             ),
             'dss_display' => $this->evaluateDssDisplay(
+                config: (array) ($creativeConfig['dss_display'] ?? []),
                 prohibitedClaims: $prohibitedClaims,
                 name: $name,
                 headline: $headline,
@@ -113,6 +114,7 @@ class CreativeReviewService
                 width: $width,
                 height: $height,
                 fileSizeKb: $fileSizeKb,
+                format: $inferredFormat,
             ),
             default => $this->evaluateSbBanner(
                 config: (array) ($creativeConfig['sb_banner'] ?? []),
@@ -676,10 +678,12 @@ class CreativeReviewService
     }
 
     /**
+     * @param  array<string, mixed>  $config
      * @param  list<string>  $prohibitedClaims
      * @return list<array<string, mixed>>
      */
     private function evaluateDssDisplay(
+        array $config,
         array $prohibitedClaims,
         string $name,
         string $headline,
@@ -690,11 +694,31 @@ class CreativeReviewService
         ?int $width,
         ?int $height,
         int|float|null $fileSizeKb,
+        string $format,
     ): array {
+        /** @var list<string> $allowedSizes */
+        $allowedSizes = array_values(array_filter(
+            array_map(
+                static fn (mixed $size): string => strtolower(trim((string) $size)),
+                (array) ($config['allowed_sizes'] ?? ['300x250', '728x90', '970x250', '320x50', '160x600', '300x600', '1200x628']),
+            ),
+            static fn (string $size): bool => $size !== '',
+        ));
+        $maxFileSizeKb = max(1, (int) ($config['max_file_size_kb'] ?? 5120));
+        /** @var list<string> $allowedFormats */
+        $allowedFormats = array_values(array_filter(
+            array_map(
+                static fn (mixed $fmt): string => strtolower(trim((string) $fmt)),
+                (array) ($config['allowed_formats'] ?? ['jpg', 'jpeg', 'png', 'gif', 'webp']),
+            ),
+            static fn (string $fmt): bool => $fmt !== '',
+        ));
+        $requireHttps = (bool) ($config['require_https_urls'] ?? true);
+
         $namePassed = $name !== '';
-        $mediaOk = $this->isValidHttpsUrl($mediaUrl);
-        $clickOk = $this->isValidHttpsUrl($clickUrl);
-        $logoOk = $logoUrl === null || $this->isValidHttpsUrl($logoUrl);
+        $mediaOk = ! $requireHttps || $this->isValidHttpsUrl($mediaUrl);
+        $clickOk = ! $requireHttps || $this->isValidHttpsUrl($clickUrl);
+        $logoOk = ! $requireHttps || $logoUrl === null || $this->isValidHttpsUrl($logoUrl);
         $urlsPassed = $mediaOk && $clickOk && $logoOk;
 
         $badUrlFields = [];
@@ -708,9 +732,25 @@ class CreativeReviewService
             $badUrlFields[] = 'logo_url';
         }
 
-        $resPassed = $width !== null && $height !== null && $width > 0 && $height > 0;
+        $dimensionsPositive = $width !== null && $height !== null && $width > 0 && $height > 0;
+        $sizeKey = $dimensionsPositive ? "{$width}x{$height}" : '';
+        $sizeAllowed = $dimensionsPositive && in_array($sizeKey, $allowedSizes, true);
+        $resPassed = $dimensionsPositive && $sizeAllowed;
+        $allowedSizesLabel = implode(', ', $allowedSizes);
 
-        $checks = [
+        $resFailureEn = ! $dimensionsPositive
+            ? 'Positive width and height dimensions are required.'
+            : sprintf('Display creative dimensions (%s) must be one of: %s.', $sizeKey, $allowedSizesLabel);
+        $resFailureZh = ! $dimensionsPositive
+            ? '需要提供有效的正数宽高尺寸。'
+            : sprintf('展示创意尺寸（%s）不在允许规格范围内（%s）。', $sizeKey, $allowedSizesLabel);
+
+        $sizeOk = $fileSizeKb !== null && $fileSizeKb > 0 && $fileSizeKb <= $maxFileSizeKb;
+        $normalizedFormat = strtolower(trim($format));
+        $formatOk = $normalizedFormat === '' || in_array($normalizedFormat, $allowedFormats, true);
+        $allowedFormatsLabel = strtoupper(implode('/', $allowedFormats));
+
+        return [
             $this->makeCheck(
                 key: 'name',
                 label: 'Creative Name',
@@ -738,31 +778,42 @@ class CreativeReviewService
                 key: 'resolution',
                 label: 'Dimensions',
                 passed: $resPassed,
-                expected: '> 0 × 0 px',
+                expected: $allowedSizesLabel,
                 actual: $width !== null && $height !== null ? "{$width} × {$height} px" : '--',
                 messageEn: $resPassed
-                    ? "Display creative dimensions ({$width}x{$height}) are positive."
-                    : 'Positive width and height dimensions are required.',
+                    ? "Display creative dimensions ({$width}x{$height}) match allowed DSS sizes."
+                    : $resFailureEn,
                 messageZh: $resPassed
-                    ? "展示创意尺寸有效（{$width}×{$height}）。"
-                    : '需要提供有效的正数宽高尺寸。',
+                    ? "展示创意尺寸符合 DSS 规范（{$width}×{$height}）。"
+                    : $resFailureZh,
             ),
-        ];
-
-        if ($fileSizeKb !== null) {
-            $sizeOk = $fileSizeKb > 0;
-            $checks[] = $this->makeCheck(
+            $this->makeCheck(
                 key: 'file_size',
                 label: 'File Size',
                 passed: $sizeOk,
-                expected: '> 0 KB',
-                actual: "{$fileSizeKb} KB",
-                messageEn: $sizeOk ? "File size ({$fileSizeKb} KB) is valid." : 'File size must be greater than 0 KB.',
-                messageZh: $sizeOk ? "文件体积有效（{$fileSizeKb} KB）。" : '文件大小必须大于 0 KB。',
-            );
-        }
-
-        return $checks;
+                expected: "<= {$maxFileSizeKb} KB",
+                actual: $fileSizeKb !== null ? "{$fileSizeKb} KB" : '--',
+                messageEn: $sizeOk
+                    ? "File size ({$fileSizeKb} KB) is within the {$maxFileSizeKb} KB limit."
+                    : "File size must be > 0 and <= {$maxFileSizeKb} KB.",
+                messageZh: $sizeOk
+                    ? "文件体积符合规范（{$fileSizeKb} KB <= {$maxFileSizeKb} KB）。"
+                    : "文件大小必须大于 0 且不超过 {$maxFileSizeKb} KB。",
+            ),
+            $this->makeCheck(
+                key: 'format',
+                label: 'Format',
+                passed: $formatOk,
+                expected: $allowedFormatsLabel,
+                actual: $normalizedFormat !== '' ? strtoupper($normalizedFormat) : '--',
+                messageEn: $formatOk
+                    ? ($normalizedFormat !== '' ? sprintf('Image format (%s) complies with DSS display specs.', strtoupper($normalizedFormat)) : 'No conflicting format specified.')
+                    : "DSS display format must be {$allowedFormatsLabel}.",
+                messageZh: $formatOk
+                    ? ($normalizedFormat !== '' ? sprintf('图片格式符合 DSS 展示规范（%s）。', strtoupper($normalizedFormat)) : '未指定冲突格式。')
+                    : "DSS 展示创意格式必须为 {$allowedFormatsLabel}。",
+            ),
+        ];
     }
 
     /**
@@ -970,6 +1021,8 @@ class CreativeReviewService
         return match (strtolower(trim($mimeType))) {
             'image/jpeg', 'image/jpg' => 'jpg',
             'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
             'video/mp4' => 'mp4',
             'video/quicktime' => 'mov',
             default => '',

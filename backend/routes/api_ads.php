@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Ads\AdGroupController;
 use App\Http\Controllers\Api\V1\Ads\AdItemController;
 use App\Http\Controllers\Api\V1\Ads\CampaignController;
 use App\Http\Controllers\Api\V1\Ads\CreativeController;
+use App\Http\Controllers\Api\V1\Ads\DssLineItemController;
 use App\Http\Controllers\Api\V1\Ads\KeywordController;
 use App\Http\Controllers\Api\V1\Ads\NegativeKeywordController;
 use App\Http\Controllers\Api\V1\Ads\SearchTermController;
@@ -212,5 +213,31 @@ Route::middleware(['auth:sanctum', 'tenant.context', 'tenant.required'])
                 Route::post('/creatives/{creative}/mock-review', [CreativeController::class, 'mockReview'])
                     ->middleware('permission:ads.creatives.manage')
                     ->name('creatives.mock_review');
+
+                // DSS Line Items
+                Route::get('/dss/line-items', [DssLineItemController::class, 'index'])
+                    ->middleware('permission:ads.dss.view')
+                    ->name('dss.line_items.index');
+                Route::post('/dss/line-items', [DssLineItemController::class, 'store'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.store');
+                Route::post('/dss/line-items/batch', [DssLineItemController::class, 'batch'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.batch');
+                Route::get('/dss/line-items/{dssLineItem}', [DssLineItemController::class, 'show'])
+                    ->middleware('permission:ads.dss.view')
+                    ->name('dss.line_items.show');
+                Route::put('/dss/line-items/{dssLineItem}', [DssLineItemController::class, 'update'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.update');
+                Route::delete('/dss/line-items/{dssLineItem}', [DssLineItemController::class, 'destroy'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.destroy');
+                Route::patch('/dss/line-items/{dssLineItem}/inline', [DssLineItemController::class, 'inline'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.inline');
+                Route::post('/dss/line-items/{dssLineItem}/retry-sync', [DssLineItemController::class, 'retrySync'])
+                    ->middleware('permission:ads.dss.manage')
+                    ->name('dss.line_items.retry_sync');
             });
     });

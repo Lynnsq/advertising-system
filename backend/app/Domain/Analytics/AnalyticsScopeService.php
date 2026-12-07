@@ -11,6 +11,7 @@ use App\Models\AdAccount;
 use App\Models\AdCampaign;
 use App\Models\AdDailyMetric;
 use App\Models\AdGroup;
+use App\Models\AdItem;
 use App\Models\AdPlacementDailyMetric;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -40,20 +41,24 @@ class AnalyticsScopeService
         /** @var Collection<int, AdAccount> $accounts */
         $accounts = $accountQuery->orderBy('id')->get()->keyBy('id');
 
+        $skuRestricted = $dataScope->isCustom() && $dataScope->skuList !== [];
+        $campaignRestricted = ($dataScope->isCustom() && ($dataScope->campaignIds !== [] || $skuRestricted))
+            || $filters->hasCampaignFilter();
+
         if ($accounts->isEmpty()) {
             return $this->buildEmptyContext(
                 tenantId: $tenantId,
                 dataScope: $dataScope,
                 filters: $filters,
                 sourceTable: $sourceTable,
-                campaignRestricted: ($dataScope->isCustom() && $dataScope->campaignIds !== []) || $filters->hasCampaignFilter(),
+                campaignRestricted: $campaignRestricted,
+                skuRestricted: $skuRestricted,
             );
         }
 
         /** @var list<int> $candidateAccountIds */
         $candidateAccountIds = $accounts->keys()->map(static fn (int|string $id): int => (int) $id)->values()->all();
 
-        $campaignRestricted = ($dataScope->isCustom() && $dataScope->campaignIds !== []) || $filters->hasCampaignFilter();
         /** @var Collection<int, AdCampaign> $campaigns */
         $campaigns = collect();
         /** @var list<int> $campaignIds */
@@ -62,12 +67,140 @@ class AnalyticsScopeService
         $adGroups = collect();
         /** @var list<int> $adGroupIds */
         $adGroupIds = [];
+        /** @var list<int> $itemIds */
+        $itemIds = [];
 
-        if ($campaignRestricted) {
+        if ($skuRestricted) {
+            $itemQuery = AdItem::query()
+                ->whereIn('ad_account_id', $candidateAccountIds)
+                ->whereIn('sku', $dataScope->skuList);
+
+            if ($dataScope->campaignIds !== []) {
+                $itemQuery->whereIn('campaign_id', $dataScope->campaignIds);
+            }
+            if ($filters->campaignId !== null) {
+                $itemQuery->where('campaign_id', $filters->campaignId);
+            }
+            if ($filters->adGroupId !== null) {
+                $itemQuery->where('ad_group_id', $filters->adGroupId);
+            }
+            if (($filters->campaignType !== null && $filters->campaignType !== '') || ($filters->targetingType !== null && $filters->targetingType !== '')) {
+                $itemQuery->whereHas('campaign', static function (Builder $sub) use ($filters): void {
+                    if ($filters->campaignType !== null && $filters->campaignType !== '') {
+                        $sub->where('campaign_type', $filters->campaignType);
+                    }
+                    if ($filters->targetingType !== null && $filters->targetingType !== '') {
+                        $sub->where('targeting_type', $filters->targetingType);
+                    }
+                });
+            }
+
+            /** @var Collection<int, AdItem> $items */
+            $items = $itemQuery->orderBy('id')->get();
+            if ($items->isEmpty()) {
+                return $this->buildEmptyContext(
+                    tenantId: $tenantId,
+                    dataScope: $dataScope,
+                    filters: $filters,
+                    sourceTable: $sourceTable,
+                    campaignRestricted: true,
+                    skuRestricted: true,
+                );
+            }
+
+            $itemCampaignIds = $items
+                ->pluck('campaign_id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            $campaignQuery = AdCampaign::query()
+                ->with(['platform', 'adAccount.store', 'adAccount.owner'])
+                ->whereIn('ad_account_id', $candidateAccountIds)
+                ->whereIn('id', $itemCampaignIds);
+
+            if ($filters->campaignId !== null) {
+                $campaignQuery->where('id', $filters->campaignId);
+            }
+            if ($filters->campaignType !== null && $filters->campaignType !== '') {
+                $campaignQuery->where('campaign_type', $filters->campaignType);
+            }
+            if ($filters->targetingType !== null && $filters->targetingType !== '') {
+                $campaignQuery->where('targeting_type', $filters->targetingType);
+            }
+
+            $campaigns = $campaignQuery->orderBy('id')->get()->keyBy('id');
+
+            if ($campaigns->isEmpty()) {
+                return $this->buildEmptyContext(
+                    tenantId: $tenantId,
+                    dataScope: $dataScope,
+                    filters: $filters,
+                    sourceTable: $sourceTable,
+                    campaignRestricted: true,
+                    skuRestricted: true,
+                );
+            }
+
+            $campaignIds = $campaigns->keys()->map(static fn (int|string $id): int => (int) $id)->values()->all();
+            $itemIds = $items
+                ->filter(static fn (AdItem $item): bool => in_array((int) $item->campaign_id, $campaignIds, true))
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+
+            if ($itemIds === []) {
+                return $this->buildEmptyContext(
+                    tenantId: $tenantId,
+                    dataScope: $dataScope,
+                    filters: $filters,
+                    sourceTable: $sourceTable,
+                    campaignRestricted: true,
+                    skuRestricted: true,
+                );
+            }
+
+            if ($filters->adGroupId !== null) {
+                $adGroups = AdGroup::query()
+                    ->with(['campaign', 'adAccount.store'])
+                    ->whereIn('campaign_id', $campaignIds)
+                    ->where('id', $filters->adGroupId)
+                    ->orderBy('id')
+                    ->get()
+                    ->keyBy('id');
+
+                if ($adGroups->isEmpty()) {
+                    return $this->buildEmptyContext(
+                        tenantId: $tenantId,
+                        dataScope: $dataScope,
+                        filters: $filters,
+                        sourceTable: $sourceTable,
+                        campaignRestricted: true,
+                        skuRestricted: true,
+                    );
+                }
+
+                $adGroupIds = $adGroups->keys()->map(static fn (int|string $id): int => (int) $id)->values()->all();
+            }
+
+            $allowedAccountIdsFromCampaigns = $campaigns
+                ->pluck('ad_account_id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            $accounts = $accounts->only($allowedAccountIdsFromCampaigns)->keyBy('id');
+        } elseif ($campaignRestricted) {
             $campaignQuery = AdCampaign::query()
                 ->with(['platform', 'adAccount.store', 'adAccount.owner'])
                 ->whereIn('ad_account_id', $candidateAccountIds);
 
+            if ($dataScope->isCustom() && $dataScope->campaignIds !== []) {
+                $campaignQuery->whereIn('id', $dataScope->campaignIds);
+            }
             if ($filters->campaignId !== null) {
                 $campaignQuery->where('id', $filters->campaignId);
             }
@@ -93,6 +226,7 @@ class AnalyticsScopeService
                     filters: $filters,
                     sourceTable: $sourceTable,
                     campaignRestricted: true,
+                    skuRestricted: false,
                 );
             }
 
@@ -114,6 +248,7 @@ class AnalyticsScopeService
                         filters: $filters,
                         sourceTable: $sourceTable,
                         campaignRestricted: true,
+                        skuRestricted: false,
                     );
                 }
 
@@ -149,10 +284,14 @@ class AnalyticsScopeService
                 filters: $filters,
                 sourceTable: $sourceTable,
                 campaignRestricted: $campaignRestricted,
+                skuRestricted: $skuRestricted,
             );
         }
 
-        if ($filters->adGroupId !== null) {
+        if ($skuRestricted) {
+            $metricEntityType = 'item';
+            $metricEntityIds = $itemIds;
+        } elseif ($filters->adGroupId !== null) {
             $metricEntityType = 'ad_group';
             $metricEntityIds = $adGroupIds;
         } elseif ($campaignRestricted) {
@@ -195,6 +334,8 @@ class AnalyticsScopeService
             adGroupIds: $adGroupIds,
             metricEntityType: $metricEntityType,
             metricEntityIds: $metricEntityIds,
+            skuRestricted: $skuRestricted,
+            itemIds: $itemIds,
         );
     }
 
@@ -254,6 +395,7 @@ class AnalyticsScopeService
         AnalyticsFilterCriteria $filters,
         string $sourceTable,
         bool $campaignRestricted,
+        bool $skuRestricted = false,
     ): AnalyticsScopeContext {
         [$fromDate, $toDate, $prevFromDate, $prevToDate, $days] = $this->resolvePeriod(
             filters: $filters,
@@ -287,6 +429,8 @@ class AnalyticsScopeService
             adGroupIds: [],
             metricEntityType: 'account',
             metricEntityIds: [],
+            skuRestricted: $skuRestricted,
+            itemIds: [],
         );
     }
 

@@ -19,6 +19,7 @@ use App\Models\AdItem;
 use App\Models\AdKeyword;
 use App\Models\AdNegativeKeyword;
 use App\Models\AsyncTask;
+use App\Models\DssLineItem;
 use App\Models\User;
 use App\Support\MetricsCalculator;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -659,6 +660,41 @@ class BulkAdMutationService
             return ['bid' => $newBid];
         }
 
+        if ($entityType === 'dss_line_items') {
+            /** @var DssLineItem $entity */
+            if (str_contains($action, 'cpm_bid')) {
+                $currentCpmBid = $this->metricsCalculator->normalizeDecimal((string) $entity->cpm_bid, 4);
+                $newCpmBid = $this->applyNumericAdjustment($currentCpmBid, $action, $valueType, $value, 4);
+
+                $errors = $this->ruleValidator->validateDssLineItem(
+                    cpmBid: $newCpmBid,
+                    budget: $this->metricsCalculator->normalizeDecimal((string) $entity->budget, 2),
+                    tenantId: $tenantId,
+                );
+
+                if ($errors !== []) {
+                    throw ValidationException::withMessages(['value' => $errors]);
+                }
+
+                return ['cpm_bid' => $newCpmBid];
+            }
+
+            $currentBudget = $this->metricsCalculator->normalizeDecimal((string) $entity->budget, 2);
+            $newBudget = $this->applyNumericAdjustment($currentBudget, $action, $valueType, $value, 2);
+
+            $errors = $this->ruleValidator->validateDssLineItem(
+                cpmBid: $this->metricsCalculator->normalizeDecimal((string) $entity->cpm_bid, 4),
+                budget: $newBudget,
+                tenantId: $tenantId,
+            );
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages(['value' => $errors]);
+            }
+
+            return ['budget' => $newBudget];
+        }
+
         /** @var AdKeyword $entity */
         $currentBid = $this->metricsCalculator->normalizeDecimal((string) $entity->bid, 4);
         $newBid = $this->applyNumericAdjustment($currentBid, $action, $valueType, $value, 4);
@@ -723,6 +759,7 @@ class BulkAdMutationService
             'item', 'items', 'ad_item', 'ad_items' => 'items',
             'keyword', 'keywords', 'ad_keyword', 'ad_keywords' => 'keywords',
             'negative_keyword', 'negative_keywords', 'ad_negative_keyword', 'ad_negative_keywords' => 'negative_keywords',
+            'dss_line_item', 'dss_line_items' => 'dss_line_items',
             default => throw new InvalidArgumentException("Unsupported bulk entity type: {$entityType}"),
         };
     }
@@ -738,6 +775,7 @@ class BulkAdMutationService
             'items' => AdItem::class,
             'keywords' => AdKeyword::class,
             'negative_keywords' => AdNegativeKeyword::class,
+            'dss_line_items' => DssLineItem::class,
         };
     }
 
@@ -749,6 +787,7 @@ class BulkAdMutationService
             'items' => $entity instanceof AdItem && $this->scopeGuard->allowsAdItem($user, $entity),
             'keywords' => $entity instanceof AdKeyword && $this->scopeGuard->allowsAdKeyword($user, $entity),
             'negative_keywords' => $entity instanceof AdNegativeKeyword && $this->scopeGuard->allowsAdNegativeKeyword($user, $entity),
+            'dss_line_items' => $entity instanceof DssLineItem && $this->scopeGuard->allowsDssLineItem($user, $entity),
         };
     }
 
@@ -759,6 +798,7 @@ class BulkAdMutationService
             'ad_groups' => ['enable', 'pause', 'delete', 'set_default_bid', 'adjust_default_bid_pct', 'adjust_default_bid_fixed', 'set_bid', 'adjust_bid_pct', 'adjust_bid_fixed'],
             'items', 'keywords' => ['enable', 'pause', 'delete', 'set_bid', 'adjust_bid_pct', 'adjust_bid_fixed'],
             'negative_keywords' => ['enable', 'pause', 'delete'],
+            'dss_line_items' => ['enable', 'pause', 'delete', 'set_cpm_bid', 'adjust_cpm_bid_pct', 'adjust_cpm_bid_fixed', 'set_budget', 'adjust_budget_pct', 'adjust_budget_fixed'],
         };
 
         if (! in_array($action, $allowedActions, true)) {
