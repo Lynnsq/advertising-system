@@ -65,6 +65,8 @@ class AdCampaignResource extends JsonResource
             'sync_error' => $this->sync_error,
             'last_synced_at' => $this->last_synced_at?->utc()->toIso8601ZuluString(),
             'external_updated_at' => $this->external_updated_at?->utc()->toIso8601ZuluString(),
+            'externally_modified' => (bool) ($extra['externally_modified'] ?? false),
+            'external_change_summary' => $extra['external_change_summary'] ?? null,
             'extra_attributes' => $this->extra_attributes === null ? null : (object) $this->extra_attributes,
             'placement_multipliers' => (object) $placementMultipliers,
             'platform_multipliers' => (object) $platformMultipliers,
@@ -72,6 +74,7 @@ class AdCampaignResource extends JsonResource
                 ? $extra['bidding_strategy']
                 : null,
             'ad_groups_count' => isset($this->ad_groups_count) ? (int) $this->ad_groups_count : null,
+            'dss_line_items_count' => isset($this->dss_line_items_count) ? (int) $this->dss_line_items_count : null,
             'metrics' => is_array($metrics) ? $metrics : null,
             'created_at' => $this->created_at?->utc()->toIso8601ZuluString(),
             'updated_at' => $this->updated_at?->utc()->toIso8601ZuluString(),

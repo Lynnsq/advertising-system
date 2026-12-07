@@ -32,4 +32,5 @@ Route::prefix('v1')->group(function (): void {
     require __DIR__.'/api_analytics.php';
     require __DIR__.'/api_tasks.php';
     require __DIR__.'/api_automation.php';
+    require __DIR__.'/api_approvals.php';
 });
