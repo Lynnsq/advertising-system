@@ -10,8 +10,11 @@ use App\Domain\AdPlatform\Exceptions\IdempotencyConflictException;
 use App\Domain\AdPlatform\Exceptions\PlatformRateLimitException;
 use App\Domain\AdPlatform\Exceptions\PlatformSyncException;
 use App\Domain\AdPlatform\RateLimiter\AccountRateLimiter;
+use DateTimeInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
+use Throwable;
 
 class WalmartConnectMockAdapter implements AdPlatformAdapterInterface
 {
@@ -51,6 +54,61 @@ class WalmartConnectMockAdapter implements AdPlatformAdapterInterface
             idempotencyKey: $idempotencyKey,
             options: $options,
         );
+    }
+
+    public function fetchExternalChanges(
+        int $adAccountId,
+        string $syncMode,
+        array $localSnapshot,
+        array $options = [],
+    ): array {
+        $fault = $this->resolveFaultMode($options);
+        if ($fault === 'reject') {
+            throw new PlatformSyncException(
+                'Walmart Connect rejected operation: simulated platform validation failure',
+                'WALMART_REJECTED',
+                $adAccountId,
+                1,
+            );
+        }
+
+        if (($options['skip_rate_limit'] ?? false) !== true) {
+            $this->acquireReadRateLimitWithRetry($adAccountId, $options, $fault);
+        }
+
+        $nowUtc = $this->nowUtcIso8601();
+
+        if (! empty($options['simulated_changes']) && is_array($options['simulated_changes'])) {
+            return $this->normalizeSimulatedChanges($options['simulated_changes'], $nowUtc);
+        }
+
+        $normalizedSnapshot = $this->normalizeSnapshotItems($localSnapshot);
+        if ($normalizedSnapshot === []) {
+            return [];
+        }
+
+        $selected = $this->selectDeterministicSnapshotItems($normalizedSnapshot, $syncMode);
+        $changesList = [];
+        $dssToggleIndex = 0;
+
+        foreach ($selected as $item) {
+            $entityType = $item['entity_type'];
+            $generatedChanges = $this->buildRealisticChanges($entityType, $item, $dssToggleIndex);
+
+            if ($entityType === 'dss_line_item') {
+                $dssToggleIndex++;
+            }
+
+            $changesList[] = [
+                'entity_type' => $entityType,
+                'entity_id' => $item['entity_id'],
+                'external_id' => $item['external_id'],
+                'changes' => $generatedChanges,
+                'external_updated_at' => $nowUtc,
+            ];
+        }
+
+        return $changesList;
     }
 
     /**
@@ -193,6 +251,315 @@ class WalmartConnectMockAdapter implements AdPlatformAdapterInterface
     /**
      * @param  array<string, mixed>  $options
      */
+    private function acquireReadRateLimitWithRetry(int $adAccountId, array $options, ?string $fault): void
+    {
+        $backoffs = $this->resolveBackoffMs($options);
+        $maxAttempts = 1 + count($backoffs);
+        $maxRps = isset($options['max_rps']) && is_numeric($options['max_rps'])
+            ? (int) $options['max_rps']
+            : null;
+
+        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+            $acquired = match (true) {
+                $fault === 'rate_limit' => false,
+                $fault === 'transient_once' && $attempt === 1 => false,
+                default => $this->rateLimiter->acquire($adAccountId, $maxRps),
+            };
+
+            if ($acquired) {
+                return;
+            }
+
+            $backoffIndex = $attempt - 1;
+            if (array_key_exists($backoffIndex, $backoffs)) {
+                $delayMs = max(0, $backoffs[$backoffIndex]);
+                if ($delayMs > 0) {
+                    usleep($delayMs * 1000);
+                }
+
+                continue;
+            }
+
+            $retryAfterMs = $backoffs !== [] ? max(0, (int) end($backoffs)) : 1000;
+            $message = $fault === 'rate_limit'
+                ? sprintf('Walmart Connect simulated 429 rate limit exceeded for ad account %d after %d attempts.', $adAccountId, $attempt)
+                : sprintf('Walmart Connect rate limit exceeded for ad account %d after %d attempts.', $adAccountId, $attempt);
+
+            throw new PlatformRateLimitException(
+                $message,
+                $adAccountId,
+                $retryAfterMs,
+                $attempt,
+            );
+        }
+
+        throw new PlatformRateLimitException(
+            sprintf('Walmart Connect rate limit exceeded for ad account %d.', $adAccountId),
+            $adAccountId,
+            $backoffs !== [] ? max(0, (int) end($backoffs)) : 1000,
+            $maxAttempts,
+        );
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $simulatedChanges
+     * @return list<array{
+     *     entity_type: string,
+     *     entity_id: int|null,
+     *     external_id: string|null,
+     *     changes: array<string, mixed>,
+     *     external_updated_at: string,
+     * }>
+     */
+    private function normalizeSimulatedChanges(array $simulatedChanges, string $defaultUpdatedAt): array
+    {
+        $normalized = [];
+
+        foreach ($simulatedChanges as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            $entityType = $this->normalizeSnapshotEntityType((string) ($entry['entity_type'] ?? 'campaign'));
+            $entityId = isset($entry['entity_id']) && is_numeric($entry['entity_id'])
+                ? (int) $entry['entity_id']
+                : null;
+            $externalId = isset($entry['external_id']) && is_string($entry['external_id']) && trim($entry['external_id']) !== ''
+                ? trim($entry['external_id'])
+                : null;
+            $changes = is_array($entry['changes'] ?? null) ? $entry['changes'] : [];
+            $externalUpdatedAt = $this->normalizeIsoTimestamp($entry['external_updated_at'] ?? null, $defaultUpdatedAt);
+
+            $normalized[] = [
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'external_id' => $externalId,
+                'changes' => $changes,
+                'external_updated_at' => $externalUpdatedAt,
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $localSnapshot
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeSnapshotItems(array $localSnapshot): array
+    {
+        $items = [];
+
+        foreach ($localSnapshot as $key => $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            if (
+                array_key_exists('entity_type', $entry)
+                || array_key_exists('entity_id', $entry)
+                || array_key_exists('id', $entry)
+                || array_key_exists('external_id', $entry)
+            ) {
+                $type = $this->normalizeSnapshotEntityType((string) ($entry['entity_type'] ?? (is_string($key) ? $key : 'campaign')));
+                $entityId = $entry['entity_id'] ?? $entry['id'] ?? null;
+                $entry['entity_type'] = $type;
+                $entry['entity_id'] = is_numeric($entityId) ? (int) $entityId : null;
+                $entry['external_id'] = isset($entry['external_id']) && is_string($entry['external_id']) && trim($entry['external_id']) !== ''
+                    ? trim($entry['external_id'])
+                    : null;
+                $items[] = $entry;
+
+                continue;
+            }
+
+            if (is_string($key)) {
+                $groupType = $this->normalizeSnapshotEntityType($key);
+                foreach ($entry as $subEntry) {
+                    if (! is_array($subEntry)) {
+                        continue;
+                    }
+
+                    $entityId = $subEntry['entity_id'] ?? $subEntry['id'] ?? null;
+                    $subEntry['entity_type'] = $this->normalizeSnapshotEntityType((string) ($subEntry['entity_type'] ?? $groupType));
+                    $subEntry['entity_id'] = is_numeric($entityId) ? (int) $entityId : null;
+                    $subEntry['external_id'] = isset($subEntry['external_id']) && is_string($subEntry['external_id']) && trim($subEntry['external_id']) !== ''
+                        ? trim($subEntry['external_id'])
+                        : null;
+                    $items[] = $subEntry;
+                }
+            }
+        }
+
+        usort($items, static function (array $a, array $b): int {
+            return [$a['entity_type'], $a['entity_id'] ?? 0, $a['external_id'] ?? '']
+                <=> [$b['entity_type'], $b['entity_id'] ?? 0, $b['external_id'] ?? ''];
+        });
+
+        return $items;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function selectDeterministicSnapshotItems(array $items, string $syncMode): array
+    {
+        $limit = strtolower(trim($syncMode)) === 'full' ? 5 : 2;
+        $priorityOrder = ['campaign', 'ad_group', 'keyword', 'item', 'dss_line_item'];
+
+        /** @var array<string, list<array<string, mixed>>> $grouped */
+        $grouped = [];
+        foreach ($items as $item) {
+            $type = (string) $item['entity_type'];
+            $grouped[$type][] = $item;
+        }
+
+        $orderedTypes = [];
+        foreach ($priorityOrder as $priorityType) {
+            if (isset($grouped[$priorityType])) {
+                $orderedTypes[] = $priorityType;
+            }
+        }
+        foreach (array_keys($grouped) as $otherType) {
+            if (! in_array($otherType, $orderedTypes, true)) {
+                $orderedTypes[] = $otherType;
+            }
+        }
+
+        $selected = [];
+        $depth = 0;
+
+        while (count($selected) < $limit) {
+            $addedThisRound = false;
+
+            foreach ($orderedTypes as $type) {
+                if (isset($grouped[$type][$depth])) {
+                    $selected[] = $grouped[$type][$depth];
+                    $addedThisRound = true;
+
+                    if (count($selected) >= $limit) {
+                        break 2;
+                    }
+                }
+            }
+
+            if (! $addedThisRound) {
+                break;
+            }
+
+            $depth++;
+        }
+
+        return $selected;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    private function buildRealisticChanges(string $entityType, array $item, int $dssToggleIndex): array
+    {
+        return match ($entityType) {
+            'campaign' => $this->buildCampaignChanges($item),
+            'ad_group' => [
+                'default_bid' => $this->addDecimal($item['default_bid'] ?? '0.7500', '0.1500', 4),
+            ],
+            'keyword' => [
+                'bid' => $this->addDecimal($item['bid'] ?? '0.8500', '0.1200', 4),
+            ],
+            'item' => [
+                'bid' => $this->addDecimal($item['bid'] ?? '0.6500', '0.1000', 4),
+            ],
+            'dss_line_item' => $dssToggleIndex % 2 === 0
+                ? ['cpm_bid' => $this->addDecimal($item['cpm_bid'] ?? '5.0000', '0.7500', 4)]
+                : ['budget' => $this->addDecimal($item['budget'] ?? '500.00', '150.00', 2)],
+            default => [
+                'status' => strtolower(trim((string) ($item['status'] ?? 'enabled'))) === 'enabled' ? 'paused' : 'enabled',
+            ],
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    private function buildCampaignChanges(array $item): array
+    {
+        $newDailyBudget = $this->addDecimal($item['daily_budget'] ?? '50.00', '12.50', 2);
+        $changes = [
+            'daily_budget' => $newDailyBudget,
+        ];
+
+        if (isset($item['total_budget']) && $item['total_budget'] !== null && $item['total_budget'] !== '') {
+            $currentTotal = $this->addDecimal($item['total_budget'], '0.00', 2);
+            if (bccomp($newDailyBudget, $currentTotal, 2) > 0) {
+                $changes['total_budget'] = $newDailyBudget;
+            }
+        }
+
+        return $changes;
+    }
+
+    private function normalizeSnapshotEntityType(string $rawType): string
+    {
+        $normalized = strtolower(trim($rawType));
+
+        return match ($normalized) {
+            'campaign', 'campaigns', 'ad_campaign', 'ad_campaigns' => 'campaign',
+            'ad_group', 'ad_groups' => 'ad_group',
+            'item', 'items', 'ad_item', 'ad_items' => 'item',
+            'keyword', 'keywords', 'ad_keyword', 'ad_keywords' => 'keyword',
+            'dss_line_item', 'dss_line_items' => 'dss_line_item',
+            '' => 'campaign',
+            default => $normalized,
+        };
+    }
+
+    private function addDecimal(mixed $current, string $delta, int $scale): string
+    {
+        $raw = is_int($current) || is_float($current) || is_string($current)
+            ? trim((string) $current)
+            : '0';
+
+        if ($raw === '' || ! is_numeric($raw)) {
+            $raw = '0';
+        }
+
+        return bcadd($raw, $delta, $scale);
+    }
+
+    private function nowUtcIso8601(): string
+    {
+        $now = Carbon::now('UTC');
+
+        return $now->toIso8601ZuluString() ?? $now->format('Y-m-d\TH:i:s\Z');
+    }
+
+    private function normalizeIsoTimestamp(mixed $rawTimestamp, string $defaultUpdatedAt): string
+    {
+        if ($rawTimestamp instanceof DateTimeInterface) {
+            $dt = Carbon::instance($rawTimestamp)->utc();
+
+            return $dt->toIso8601ZuluString() ?? $dt->format('Y-m-d\TH:i:s\Z');
+        }
+
+        if (is_string($rawTimestamp) && trim($rawTimestamp) !== '') {
+            try {
+                $dt = Carbon::parse(trim($rawTimestamp), 'UTC')->utc();
+
+                return $dt->toIso8601ZuluString() ?? $dt->format('Y-m-d\TH:i:s\Z');
+            } catch (Throwable) {
+                return $defaultUpdatedAt;
+            }
+        }
+
+        return $defaultUpdatedAt;
+    }
+
+    /**
+     * @param  array<string, mixed>  $options
+     */
     private function resolveFaultMode(array $options): ?string
     {
         $rawFault = $options['fault'] ?? null;
@@ -252,6 +619,7 @@ class WalmartConnectMockAdapter implements AdPlatformAdapterInterface
                 'item', 'items', 'ad_item', 'ad_items' => 'WM-ITM',
                 'keyword', 'keywords', 'ad_keyword', 'ad_keywords' => 'WM-KWD',
                 'negative_keyword', 'negative_keywords', 'ad_negative_keyword', 'ad_negative_keywords' => 'WM-NGK',
+                'dss_line_item', 'dss_line_items' => 'WM-DLI',
                 default => 'WM-ENT',
             };
 

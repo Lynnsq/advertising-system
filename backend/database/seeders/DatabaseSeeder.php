@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
             AuditLogSeeder::class,
             WalmartConnectPhase2Seeder::class,
             Phase4AutomationSeeder::class,
+            Phase5EnterpriseDssSeeder::class,
         ]);
     }
 }

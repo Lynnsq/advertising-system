@@ -133,7 +133,7 @@ class Phase2TenancyAndDataScopeTest extends TestCase
             ->assertJsonPath('data.pagination.total', 11);
         $this->getJson('/api/v1/ads/campaigns?per_page=50', $this->authHeaders($this->acmeAdmin))
             ->assertStatus(200)
-            ->assertJsonPath('data.pagination.total', 9);
+            ->assertJsonPath('data.pagination.total', 11);
         $this->getJson('/api/v1/ads/ad-groups?per_page=50', $this->authHeaders($this->acmeAdmin))
             ->assertStatus(200)
             ->assertJsonPath('data.pagination.total', 14);
@@ -251,7 +251,7 @@ class Phase2TenancyAndDataScopeTest extends TestCase
 
         // Operator sees ONLY WM-ACC-1001 ad entities & WM-US-3P-01 catalog products
         $campaigns = $this->getJson('/api/v1/ads/campaigns?per_page=50', $opHeaders)->assertStatus(200);
-        $this->assertSame(3, (int) $campaigns->json('data.pagination.total'));
+        $this->assertSame(4, (int) $campaigns->json('data.pagination.total'));
         foreach ((array) $campaigns->json('data.items') as $item) {
             $this->assertSame($this->acc1001->id, (int) $item['ad_account_id']);
         }
@@ -422,7 +422,7 @@ class Phase2TenancyAndDataScopeTest extends TestCase
 
         // Analyst sees US stores only (WM-ACC-1001..1003), never WM-CA-3P-01 / WM-ACC-1004
         $campaignsResp = $this->getJson('/api/v1/ads/campaigns?per_page=50', $analystHeaders)->assertStatus(200);
-        $this->assertSame(7, (int) $campaignsResp->json('data.pagination.total'));
+        $this->assertSame(9, (int) $campaignsResp->json('data.pagination.total'));
         $campExtIds = collect((array) $campaignsResp->json('data.items'))->pluck('external_id')->all();
         $this->assertNotContains('CMP-ACME-1008', $campExtIds);
         $this->assertNotContains('CMP-ACME-1009', $campExtIds);
@@ -544,7 +544,7 @@ class Phase2TenancyAndDataScopeTest extends TestCase
         $this->getJson('/api/v1/ads/campaigns?per_page=50', $superAcme)
             ->assertStatus(200)
             ->assertHeader('X-Tenant-Id', (string) $this->acme->id)
-            ->assertJsonPath('data.pagination.total', 9);
+            ->assertJsonPath('data.pagination.total', 11);
         $this->getJson('/api/v1/catalog/products?per_page=50', $superAcme)
             ->assertStatus(200)
             ->assertJsonPath('data.pagination.total', 11);
@@ -557,7 +557,7 @@ class Phase2TenancyAndDataScopeTest extends TestCase
         $this->getJson('/api/v1/ads/campaigns?per_page=50', $superNova)
             ->assertStatus(200)
             ->assertHeader('X-Tenant-Id', (string) $this->nova->id)
-            ->assertJsonPath('data.pagination.total', 3);
+            ->assertJsonPath('data.pagination.total', 4);
         $this->getJson('/api/v1/catalog/products?per_page=50', $superNova)
             ->assertStatus(200)
             ->assertJsonPath('data.pagination.total', 5);

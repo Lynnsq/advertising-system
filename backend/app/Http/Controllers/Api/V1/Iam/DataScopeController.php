@@ -11,7 +11,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Iam\UpsertDataScopeRequest;
 use App\Http\Resources\Iam\DataScopeResource;
 use App\Models\AdAccount;
+use App\Models\AdCampaign;
 use App\Models\AdPlatform;
+use App\Models\CatalogProduct;
 use App\Models\DataPermissionScope;
 use App\Models\Department;
 use App\Models\Role;
@@ -87,7 +89,7 @@ class DataScopeController extends Controller
             $skuList = $this->normalizeStringList($validated['sku_list'] ?? null);
             $campaignIds = $this->normalizeIntList($validated['campaign_ids'] ?? null);
 
-            $this->validateScopeTargets($platformIds, $storeIds, $adAccountIds);
+            $this->validateScopeTargets($platformIds, $storeIds, $adAccountIds, $campaignIds);
         }
 
         $existing = DataPermissionScope::query()
@@ -172,8 +174,9 @@ class DataScopeController extends Controller
      * @param  list<int>  $platformIds
      * @param  list<int>  $storeIds
      * @param  list<int>  $adAccountIds
+     * @param  list<int>  $campaignIds
      */
-    private function validateScopeTargets(array $platformIds, array $storeIds, array $adAccountIds): void
+    private function validateScopeTargets(array $platformIds, array $storeIds, array $adAccountIds, array $campaignIds): void
     {
         if ($platformIds !== [] && AdPlatform::query()->whereIn('id', $platformIds)->count() !== count($platformIds)) {
             throw ValidationException::withMessages([
@@ -181,7 +184,7 @@ class DataScopeController extends Controller
             ]);
         }
 
-        $this->dataScopeResolver->withoutAdDataScope(function () use ($storeIds, $adAccountIds): void {
+        $this->dataScopeResolver->withoutAdDataScope(function () use ($storeIds, $adAccountIds, $campaignIds): void {
             if ($storeIds !== [] && Store::query()->whereIn('id', $storeIds)->count() !== count($storeIds)) {
                 throw ValidationException::withMessages([
                     'store_ids' => ['One or more selected stores do not belong to current tenant.'],
@@ -191,6 +194,12 @@ class DataScopeController extends Controller
             if ($adAccountIds !== [] && AdAccount::query()->whereIn('id', $adAccountIds)->count() !== count($adAccountIds)) {
                 throw ValidationException::withMessages([
                     'ad_account_ids' => ['One or more selected ad accounts do not belong to current tenant.'],
+                ]);
+            }
+
+            if ($campaignIds !== [] && AdCampaign::query()->whereIn('id', $campaignIds)->count() !== count($campaignIds)) {
+                throw ValidationException::withMessages([
+                    'campaign_ids' => ['One or more selected campaigns do not belong to current tenant.'],
                 ]);
             }
         });
@@ -279,7 +288,7 @@ class DataScopeController extends Controller
             ->values()
             ->all();
 
-        [$stores, $adAccounts] = $this->dataScopeResolver->withoutAdDataScope(static function (): array {
+        [$stores, $adAccounts, $campaigns, $skus] = $this->dataScopeResolver->withoutAdDataScope(static function (): array {
             $storeRows = Store::query()
                 ->orderBy('id')
                 ->get(['id', 'platform_id', 'code', 'name', 'marketplace', 'seller_type', 'status'])
@@ -311,7 +320,35 @@ class DataScopeController extends Controller
                 ->values()
                 ->all();
 
-            return [$storeRows, $accountRows];
+            $campaignRows = AdCampaign::query()
+                ->orderBy('id')
+                ->get(['id', 'external_id', 'name', 'campaign_type', 'ad_account_id', 'status'])
+                ->map(static fn (AdCampaign $campaign): array => [
+                    'id' => (int) $campaign->id,
+                    'external_id' => $campaign->external_id,
+                    'name' => $campaign->name,
+                    'campaign_type' => $campaign->campaign_type,
+                    'ad_account_id' => (int) $campaign->ad_account_id,
+                    'status' => $campaign->status,
+                ])
+                ->values()
+                ->all();
+
+            $skuRows = CatalogProduct::query()
+                ->orderBy('sku')
+                ->orderBy('id')
+                ->get(['sku', 'title', 'brand', 'store_id'])
+                ->unique('sku')
+                ->map(static fn (CatalogProduct $product): array => [
+                    'sku' => $product->sku,
+                    'title' => $product->title,
+                    'brand' => $product->brand,
+                    'store_id' => (int) $product->store_id,
+                ])
+                ->values()
+                ->all();
+
+            return [$storeRows, $accountRows, $campaignRows, $skuRows];
         });
 
         $roles = Role::query()
@@ -355,6 +392,8 @@ class DataScopeController extends Controller
             'platforms' => $platforms,
             'stores' => $stores,
             'ad_accounts' => $adAccounts,
+            'campaigns' => $campaigns,
+            'skus' => $skus,
             'roles' => $roles,
             'departments' => $departments,
             'users' => $users,

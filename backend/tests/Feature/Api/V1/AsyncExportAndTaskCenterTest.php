@@ -123,7 +123,7 @@ class AsyncExportAndTaskCenterTest extends TestCase
         Queue::fake();
 
         $datasets = [
-            'campaigns' => 3,
+            'campaigns' => 4,
             'keywords' => 10,
             'search_terms' => 10,
         ];
@@ -259,7 +259,7 @@ class AsyncExportAndTaskCenterTest extends TestCase
             }
         }
 
-        // Analyst export includes US stores (WM-ACC-1001..1003 = 7 campaigns) and never CA/Nova
+        // Analyst export includes US stores (WM-ACC-1001..1003 = 9 campaigns) and never CA/Nova
         $analystTaskId = $this->createAndRunExportTask($this->acmeAnalyst, [
             'dataset' => 'campaigns',
             'format' => 'csv',
@@ -270,7 +270,7 @@ class AsyncExportAndTaskCenterTest extends TestCase
             ->assertStatus(200)
             ->streamedContent();
         $analystRows = $this->parseCsvWithBom($analystCsv);
-        $this->assertCount(8, $analystRows);
+        $this->assertCount(10, $analystRows);
         $analystAccountIdx = array_search('Ad Account', $analystRows[0], true);
         $this->assertIsInt($analystAccountIdx);
         $exportedAccounts = array_values(array_unique(array_map(

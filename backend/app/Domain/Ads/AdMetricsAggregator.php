@@ -21,7 +21,7 @@ class AdMetricsAggregator
     /**
      * @var list<string>
      */
-    private const SUPPORTED_ENTITY_TYPES = ['account', 'campaign', 'ad_group', 'item', 'keyword'];
+    private const SUPPORTED_ENTITY_TYPES = ['account', 'campaign', 'ad_group', 'item', 'keyword', 'dss_line_item'];
 
     /**
      * @var list<string>
@@ -41,6 +41,7 @@ class AdMetricsAggregator
         'tacos',
         'ctr',
         'cpc',
+        'cpm',
         'cvr',
     ];
 
@@ -277,6 +278,7 @@ class AdMetricsAggregator
             'ad_group' => ['ad_groups', 'ad_account_id'],
             'item' => ['ad_items', 'ad_account_id'],
             'keyword' => ['ad_keywords', 'ad_account_id'],
+            'dss_line_item' => ['dss_line_items', 'ad_account_id'],
         };
 
         $query = DB::table($table)

@@ -29,4 +29,22 @@ interface AdPlatformAdapterInterface
         string $idempotencyKey,
         array $options = [],
     ): AdapterSyncResult;
+
+    /**
+     * @param  array<int|string, mixed>  $localSnapshot
+     * @param  array<string, mixed>  $options
+     * @return list<array{
+     *     entity_type: string,
+     *     entity_id: int|null,
+     *     external_id: string|null,
+     *     changes: array<string, mixed>,
+     *     external_updated_at: string,
+     * }>
+     */
+    public function fetchExternalChanges(
+        int $adAccountId,
+        string $syncMode,
+        array $localSnapshot,
+        array $options = [],
+    ): array;
 }

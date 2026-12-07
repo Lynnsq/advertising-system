@@ -181,7 +181,7 @@ async function loadReferenceData(): Promise<void> {
   const tasks: Promise<void>[] = [];
   if (authStore.hasPermission('settings.ad_accounts.view')) {
     tasks.push(
-      fetchAdAccounts({ per_page: 200 })
+      fetchAdAccounts({ per_page: 100 })
         .then((res) => {
           adAccounts.value = res.items;
         })
@@ -190,7 +190,7 @@ async function loadReferenceData(): Promise<void> {
   }
   if (authStore.hasPermission('ads.campaigns.view')) {
     tasks.push(
-      fetchCampaigns({ per_page: 200 })
+      fetchCampaigns({ per_page: 100 })
         .then((res) => {
           campaigns.value = res.items;
         })

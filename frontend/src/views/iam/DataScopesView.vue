@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { message, type FormInstance, type TableColumnsType, type TablePaginationConfig } from 'ant-design-vue';
@@ -27,6 +27,7 @@ import type {
   StoreItem,
   UserProfile,
 } from '@/types/phase1';
+import type { DataScopeCampaignOption, DataScopeSkuOption } from '@/types/phase5';
 import { formatDateTime } from '@/utils/dayjs';
 
 const { t } = useI18n();
@@ -50,6 +51,8 @@ const users = ref<UserProfile[]>([]);
 const platforms = ref<AdPlatformItem[]>([]);
 const stores = ref<StoreItem[]>([]);
 const adAccounts = ref<AdAccountItem[]>([]);
+const campaigns = ref<DataScopeCampaignOption[]>([]);
+const skus = ref<DataScopeSkuOption[]>([]);
 
 const pagination = reactive({
   current: 1,
@@ -67,6 +70,7 @@ const formState = reactive<{
   store_ids: number[];
   ad_account_ids: number[];
   sku_list: string[];
+  campaign_ids: number[];
 }>({
   subject_type: 'role',
   subject_id: undefined,
@@ -75,9 +79,8 @@ const formState = reactive<{
   store_ids: [],
   ad_account_ids: [],
   sku_list: [],
+  campaign_ids: [],
 });
-
-const campaignIdTags = ref<string[]>([]);
 
 function flattenDepartments(items: DepartmentItem[], inheritedParentId: number | null = null): DepartmentItem[] {
   const flat: DepartmentItem[] = [];
@@ -140,6 +143,22 @@ const adAccountMap = computed<Record<number, AdAccountItem>>(() => {
   const map: Record<number, AdAccountItem> = {};
   for (const item of adAccounts.value) {
     map[item.id] = item;
+  }
+  return map;
+});
+
+const campaignMap = computed<Record<number, DataScopeCampaignOption>>(() => {
+  const map: Record<number, DataScopeCampaignOption> = {};
+  for (const item of campaigns.value) {
+    map[item.id] = item;
+  }
+  return map;
+});
+
+const skuMap = computed<Record<string, DataScopeSkuOption>>(() => {
+  const map: Record<string, DataScopeSkuOption> = {};
+  for (const item of skus.value) {
+    map[item.sku] = item;
   }
   return map;
 });
@@ -208,6 +227,43 @@ const adAccountOptions = computed(() => {
   return list;
 });
 
+const campaignOptions = computed(() => {
+  const list = campaigns.value.map((c) => ({
+    value: c.id,
+    label: `${c.external_id} · ${c.name} (${c.campaign_type})`,
+  }));
+  for (const id of formState.campaign_ids) {
+    if (!campaignMap.value[id]) {
+      list.push({ value: id, label: `Campaign #${id}` });
+    }
+  }
+  return list;
+});
+
+const skuOptions = computed(() => {
+  const seen = new Set<string>();
+  const list: Array<{ value: string; label: string }> = [];
+  for (const item of skus.value) {
+    if (!seen.has(item.sku)) {
+      seen.add(item.sku);
+      list.push({
+        value: item.sku,
+        label: item.brand
+          ? `${item.sku} · ${item.title} (${item.brand})`
+          : `${item.sku} · ${item.title}`,
+      });
+    }
+  }
+  for (const rawSku of formState.sku_list) {
+    const sku = rawSku.trim();
+    if (sku && !seen.has(sku)) {
+      seen.add(sku);
+      list.push({ value: sku, label: sku });
+    }
+  }
+  return list;
+});
+
 const tablePagination = computed<TablePaginationConfig>(() => ({
   current: pagination.current,
   pageSize: pagination.pageSize,
@@ -252,9 +308,9 @@ const columns = computed<TableColumnsType<DataScopeItem>>(() => [
     width: 240,
   },
   {
-    title: isZh.value ? 'SKU / Campaign (预留)' : 'SKU / Campaign (Reserved)',
-    key: 'reserved',
-    width: 170,
+    title: t('fineDataScopes.title'),
+    key: 'fine_grained',
+    width: 290,
   },
   {
     title: t('common.updatedAt'),
@@ -352,6 +408,12 @@ function applyEmbeddedOptions(rawPayload: unknown): void {
   }
   if (Array.isArray(optRecord.ad_accounts) && adAccounts.value.length === 0) {
     adAccounts.value = optRecord.ad_accounts as AdAccountItem[];
+  }
+  if (Array.isArray(optRecord.campaigns)) {
+    campaigns.value = optRecord.campaigns as DataScopeCampaignOption[];
+  }
+  if (Array.isArray(optRecord.skus)) {
+    skus.value = optRecord.skus as DataScopeSkuOption[];
   }
 }
 
@@ -477,31 +539,8 @@ function handleSubjectSelect(value: unknown): void {
     formState.store_ids = [...(existing.store_ids ?? [])];
     formState.ad_account_ids = [...(existing.ad_account_ids ?? [])];
     formState.sku_list = [...(existing.sku_list ?? [])];
-    campaignIdTags.value = (existing.campaign_ids ?? []).map((id) => String(id));
+    formState.campaign_ids = [...(existing.campaign_ids ?? [])];
   }
-}
-
-function handleCampaignTagsChange(values: unknown): void {
-  if (!Array.isArray(values)) {
-    campaignIdTags.value = [];
-    return;
-  }
-  const valid: string[] = [];
-  let hadInvalid = false;
-  for (const rawItem of values) {
-    const trimmed = String(rawItem).trim();
-    if (/^\d+$/.test(trimmed) && Number(trimmed) > 0) {
-      if (!valid.includes(trimmed)) {
-        valid.push(trimmed);
-      }
-    } else if (trimmed !== '') {
-      hadInvalid = true;
-    }
-  }
-  if (hadInvalid) {
-    message.warning(t('iam.dataScopes.campaignPlaceholder'));
-  }
-  campaignIdTags.value = valid;
 }
 
 function openCreateDrawer(): void {
@@ -513,7 +552,7 @@ function openCreateDrawer(): void {
   formState.store_ids = [];
   formState.ad_account_ids = [];
   formState.sku_list = [];
-  campaignIdTags.value = [];
+  formState.campaign_ids = [];
   drawerOpen.value = true;
   formRef.value?.clearValidate();
 }
@@ -527,7 +566,7 @@ function openEditDrawer(record: DataScopeItem): void {
   formState.store_ids = [...(record.store_ids ?? [])];
   formState.ad_account_ids = [...(record.ad_account_ids ?? [])];
   formState.sku_list = [...(record.sku_list ?? [])];
-  campaignIdTags.value = (record.campaign_ids ?? []).map((id) => String(id));
+  formState.campaign_ids = [...(record.campaign_ids ?? [])];
   drawerOpen.value = true;
   formRef.value?.clearValidate();
 }
@@ -546,9 +585,16 @@ async function handleSubmit(): Promise<void> {
 
   saving.value = true;
   try {
-    const parsedCampaignIds = campaignIdTags.value
-      .map((val) => Number(val))
-      .filter((num) => Number.isInteger(num) && num > 0);
+    const normalizedCampaignIds = Array.from(
+      new Set(
+        formState.campaign_ids
+          .map((val) => Number(val))
+          .filter((num) => Number.isInteger(num) && num > 0),
+      ),
+    );
+    const normalizedSkus = Array.from(
+      new Set(formState.sku_list.map((s) => s.trim()).filter(Boolean)),
+    );
 
     const payload: DataScopeUpsertPayload =
       formState.scope_mode === 'all'
@@ -569,8 +615,8 @@ async function handleSubmit(): Promise<void> {
             platform_ids: [...formState.platform_ids],
             store_ids: [...formState.store_ids],
             ad_account_ids: [...formState.ad_account_ids],
-            sku_list: formState.sku_list.map((s) => s.trim()).filter(Boolean),
-            campaign_ids: Array.from(new Set(parsedCampaignIds)),
+            sku_list: normalizedSkus,
+            campaign_ids: normalizedCampaignIds,
           };
 
     await upsertDataScope(payload);
@@ -583,6 +629,22 @@ async function handleSubmit(): Promise<void> {
     saving.value = false;
   }
 }
+
+watch(
+  () => [authStore.contextVersion, requiresTenantContext.value] as const,
+  async ([, needsTenant]) => {
+    if (!needsTenant) {
+      pagination.current = 1;
+      await loadDataScopes();
+      await loadSelectorOptions();
+    } else {
+      dataScopes.value = [];
+      campaigns.value = [];
+      skus.value = [];
+      pagination.total = 0;
+    }
+  },
+);
 
 onMounted(async () => {
   await loadDataScopes();
@@ -676,7 +738,7 @@ onMounted(async () => {
         :data-source="dataScopes"
         :loading="loading"
         :pagination="tablePagination"
-        :scroll="{ x: 1280 }"
+        :scroll="{ x: 1400 }"
         @change="handleTableChange"
       >
         <template #emptyText>
@@ -758,19 +820,59 @@ onMounted(async () => {
             <span v-else class="muted-cell">--</span>
           </template>
 
-          <template v-else-if="column.key === 'reserved'">
+          <template v-else-if="column.key === 'fine_grained'">
+            <a-tag v-if="record.scope_mode === 'all'" color="success" class="compact-tag">
+              {{ t('overview.scopeUnrestricted') }}
+            </a-tag>
             <div
-              v-if="record.scope_mode === 'custom' && (record.sku_list?.length || record.campaign_ids?.length)"
-              class="tags-wrap"
+              v-else-if="record.sku_list?.length || record.campaign_ids?.length"
+              class="fine-scope-cell"
             >
-              <a-tag v-if="record.sku_list?.length" class="compact-tag tabular-nums">
-                SKU: {{ record.sku_list.length }}
-              </a-tag>
-              <a-tag v-if="record.campaign_ids?.length" class="compact-tag tabular-nums">
-                Campaign: {{ record.campaign_ids.length }}
-              </a-tag>
+              <div v-if="record.sku_list?.length" class="fine-scope-group">
+                <span class="fine-scope-label tabular-nums">
+                  {{ t('fineDataScopes.skuCount', { count: record.sku_list.length }) }}
+                </span>
+                <div class="tags-wrap">
+                  <a-tooltip
+                    v-for="sku in record.sku_list"
+                    :key="`sku-${sku}`"
+                    :title="skuMap[sku]?.title ? `${sku} · ${skuMap[sku].title}` : sku"
+                  >
+                    <a-tag color="orange" class="compact-tag mono-text">
+                      {{ sku }}
+                    </a-tag>
+                  </a-tooltip>
+                </div>
+              </div>
+
+              <div v-if="record.campaign_ids?.length" class="fine-scope-group">
+                <span class="fine-scope-label tabular-nums">
+                  {{ t('fineDataScopes.campaignCount', { count: record.campaign_ids.length }) }}
+                </span>
+                <div class="tags-wrap">
+                  <a-tooltip
+                    v-for="cid in record.campaign_ids"
+                    :key="`cmp-${cid}`"
+                    :title="
+                      campaignMap[cid]
+                        ? `${campaignMap[cid].external_id} · ${campaignMap[cid].name} (${campaignMap[cid].campaign_type})`
+                        : `Campaign #${cid}`
+                    "
+                  >
+                    <a-tag color="purple" class="compact-tag">
+                      {{
+                        campaignMap[cid]
+                          ? `${campaignMap[cid].external_id} · ${campaignMap[cid].name}`
+                          : `#${cid}`
+                      }}
+                    </a-tag>
+                  </a-tooltip>
+                </div>
+              </div>
             </div>
-            <span v-else class="muted-cell">--</span>
+            <span v-else class="muted-cell">
+              {{ t('fineDataScopes.allCampaignsOption') }} · {{ t('fineDataScopes.allSkusOption') }}
+            </span>
           </template>
 
           <template v-else-if="column.key === 'updated_at'">
@@ -792,7 +894,7 @@ onMounted(async () => {
     <a-drawer
       v-model:open="drawerOpen"
       :title="t('iam.dataScopes.addOrEdit')"
-      :width="560"
+      :width="600"
       :destroy-on-close="false"
     >
       <a-form ref="formRef" layout="vertical" :model="formState">
@@ -869,26 +971,55 @@ onMounted(async () => {
             />
           </a-form-item>
 
-          <a-form-item name="sku_list" :label="t('iam.dataScopes.skuList')">
-            <a-select
-              v-model:value="formState.sku_list"
-              mode="tags"
-              allow-clear
-              :token-separators="[',', ' ']"
-              :placeholder="t('iam.dataScopes.skuPlaceholder')"
-            />
-          </a-form-item>
+          <div class="fine-drawer-section">
+            <div class="fine-drawer-header">
+              <span class="fine-drawer-title">{{ t('fineDataScopes.title') }}</span>
+              <a-tag color="purple" class="compact-tag">
+                {{ t('fineDataScopes.fineGrainedTag') }}
+              </a-tag>
+            </div>
+            <p class="fine-drawer-subtitle">{{ t('fineDataScopes.subtitle') }}</p>
 
-          <a-form-item :label="t('iam.dataScopes.campaignIds')">
-            <a-select
-              :value="campaignIdTags"
-              mode="tags"
-              allow-clear
-              :token-separators="[',', ' ']"
-              :placeholder="t('iam.dataScopes.campaignPlaceholder')"
-              @change="handleCampaignTagsChange"
+            <a-alert
+              type="info"
+              show-icon
+              :message="t('fineDataScopes.precedenceNote')"
+              class="fine-precedence-alert"
             />
-          </a-form-item>
+
+            <a-form-item
+              name="sku_list"
+              :label="t('fineDataScopes.skusLabel')"
+              :extra="t('fineDataScopes.skusHint')"
+            >
+              <a-select
+                v-model:value="formState.sku_list"
+                mode="tags"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :options="skuOptions"
+                :token-separators="[',', ' ']"
+                :placeholder="t('fineDataScopes.skusPlaceholder')"
+              />
+            </a-form-item>
+
+            <a-form-item
+              name="campaign_ids"
+              :label="t('fineDataScopes.campaignsLabel')"
+              :extra="t('fineDataScopes.campaignsHint')"
+            >
+              <a-select
+                v-model:value="formState.campaign_ids"
+                mode="multiple"
+                allow-clear
+                show-search
+                option-filter-prop="label"
+                :options="campaignOptions"
+                :placeholder="t('fineDataScopes.campaignsPlaceholder')"
+              />
+            </a-form-item>
+          </div>
         </template>
 
         <a-alert
@@ -980,6 +1111,58 @@ onMounted(async () => {
 
 .muted-cell {
   color: var(--text-muted);
+}
+
+.fine-scope-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fine-scope-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fine-scope-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.fine-drawer-section {
+  margin-top: 4px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fine-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fine-drawer-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fine-drawer-subtitle {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.fine-precedence-alert {
+  margin-bottom: 4px;
 }
 
 .drawer-footer {

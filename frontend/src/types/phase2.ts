@@ -1,6 +1,7 @@
 import type { TableColumnType } from 'ant-design-vue';
 import type { ListQueryParams } from './phase1';
 import type { BuyBoxPatrolResult } from './phase4';
+import type { ExternalChangeSummary } from './phase5';
 
 export type AttributionWindow = '3d' | '14d' | '30d';
 export type DisplayCurrency = 'USD' | 'CAD' | 'MXN';
@@ -56,6 +57,7 @@ export interface MetricSummary {
   tacos: string | number;
   ctr: string | number;
   cpc: string | number;
+  cpm?: string | number;
   cvr: string | number;
   currency?: string;
   window?: AttributionWindow;
@@ -227,11 +229,14 @@ export interface AdCampaignItem {
   sync_error: string | null;
   last_synced_at: string | null;
   external_updated_at?: string | null;
+  externally_modified?: boolean;
+  external_change_summary?: ExternalChangeSummary | null;
   extra_attributes?: CampaignExtraAttributes | null;
   placement_multipliers?: PlacementMultipliers;
   platform_multipliers?: PlatformMultipliers;
   bidding_strategy?: string | null;
   ad_groups_count?: number;
+  dss_line_items_count?: number;
   metrics?: MetricSummary | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -297,6 +302,9 @@ export interface AdGroupItem {
   default_bid: string | number;
   sync_state: SyncState;
   sync_error: string | null;
+  external_updated_at?: string | null;
+  externally_modified?: boolean;
+  external_change_summary?: ExternalChangeSummary | null;
   extra_attributes?: Record<string, unknown> | null;
   items_count?: number;
   keywords_count?: number;
@@ -377,6 +385,9 @@ export interface AdKeywordItem {
   status: AdEntityStatus | string;
   sync_state: SyncState;
   sync_error: string | null;
+  external_updated_at?: string | null;
+  externally_modified?: boolean;
+  external_change_summary?: ExternalChangeSummary | null;
   extra_attributes?: Record<string, unknown> | null;
   metrics?: MetricSummary | null;
   created_at?: string | null;
@@ -561,6 +572,12 @@ export type BatchMutationAction =
   | 'set_daily_budget'
   | 'adjust_daily_budget_pct'
   | 'adjust_daily_budget_fixed'
+  | 'set_cpm_bid'
+  | 'adjust_cpm_bid_pct'
+  | 'adjust_cpm_bid_fixed'
+  | 'set_budget'
+  | 'adjust_budget_pct'
+  | 'adjust_budget_fixed'
   | string;
 
 export type BatchValueType = 'fixed' | 'percent' | 'delta_fixed' | 'delta_percent' | string;
@@ -630,6 +647,7 @@ export type ExportDataset =
   | 'negative_keywords'
   | 'search_terms'
   | 'catalog_products'
+  | 'dss_line_items'
   | string;
 
 export type ExportFormat = 'csv' | 'xlsx';

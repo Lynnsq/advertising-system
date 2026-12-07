@@ -26,6 +26,7 @@ import { extractApiError, newIdempotencyKey } from '@/api/http';
 import { fetchAdAccounts } from '@/api/settings';
 import { createExportTask } from '@/api/tasks';
 import MetricNumber from '@/components/MetricNumber/MetricNumber.vue';
+import ExternalChangeBadge from '@/components/ProTable/ExternalChangeBadge.vue';
 import InlineEditableCell from '@/components/ProTable/InlineEditableCell.vue';
 import ProTable from '@/components/ProTable/ProTable.vue';
 import SyncStateBadge from '@/components/ProTable/SyncStateBadge.vue';
@@ -131,17 +132,20 @@ const accountOptions = computed(() =>
 const campaignOptions = computed(() =>
   campaigns.value
     .filter((c) => !filters.ad_account_id || c.ad_account_id === filters.ad_account_id)
+    .filter((c) => c.campaign_type !== 'dss')
     .map((c) => ({
       value: c.id,
-      label: `${c.name} (${c.campaign_type === 'sponsored_products' ? 'SP' : c.campaign_type === 'sponsored_brands' ? 'SB' : 'SV'})`,
+      label: `${c.name} (${c.campaign_type === 'sponsored_products' ? 'SP' : c.campaign_type === 'sponsored_brands' ? 'SB' : c.campaign_type === 'dss' ? 'DSS' : 'SV'})`,
     })),
 );
 
 const formCampaignOptions = computed(() => {
-  const list = campaigns.value.map((c) => ({
-    value: c.id,
-    label: `${c.name} · ${c.ad_account_name || `#${c.ad_account_id}`}`,
-  }));
+  const list = campaigns.value
+    .filter((c) => c.campaign_type !== 'dss')
+    .map((c) => ({
+      value: c.id,
+      label: `${c.name} · ${c.ad_account_name || `#${c.ad_account_id}`}`,
+    }));
   if (
     editingGroup.value &&
     !list.some((opt) => opt.value === editingGroup.value?.campaign_id)
@@ -851,13 +855,19 @@ onMounted(async () => {
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
             <div class="name-cell">
-              <button
-                type="button"
-                class="entity-link-btn"
-                @click="openDetailDrawer(asAdGroup(record))"
-              >
-                {{ asAdGroup(record).name }}
-              </button>
+              <div class="name-title-row">
+                <button
+                  type="button"
+                  class="entity-link-btn"
+                  @click="openDetailDrawer(asAdGroup(record))"
+                >
+                  {{ asAdGroup(record).name }}
+                </button>
+                <ExternalChangeBadge
+                  :externally-modified="asAdGroup(record).externally_modified"
+                  :summary="asAdGroup(record).external_change_summary"
+                />
+              </div>
               <span class="entity-sub mono-text">{{ asAdGroup(record).external_id }}</span>
             </div>
           </template>
@@ -1132,6 +1142,13 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.name-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .entity-link-btn {

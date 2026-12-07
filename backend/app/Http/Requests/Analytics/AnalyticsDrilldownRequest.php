@@ -44,8 +44,8 @@ class AnalyticsDrilldownRequest extends AnalyticsFilterRequest
     {
         return [
             ...parent::rules(),
-            'level' => ['sometimes', 'nullable', 'string', 'in:platform,marketplace,store,account_type,account,brand,product_line,owner,campaign,ad_group,keyword'],
-            'sort_by' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cvr,spend_share,sales_share,label,code'],
+            'level' => ['sometimes', 'nullable', 'string', 'in:platform,marketplace,store,account_type,account,brand,product_line,owner,campaign,ad_group,keyword,dss_line_item'],
+            'sort_by' => ['sometimes', 'nullable', 'string', 'in:impressions,clicks,orders,units,spend,advertised_sales,other_sales,sales,roas,acos,tacos,ctr,cpc,cpm,cvr,spend_share,sales_share,label,code'],
             'sort_dir' => ['sometimes', 'nullable', 'string', 'in:asc,desc'],
             'keyword' => ['sometimes', 'nullable', 'string', 'max:255'],
             'page' => ['sometimes', 'nullable', 'integer', 'min:1'],

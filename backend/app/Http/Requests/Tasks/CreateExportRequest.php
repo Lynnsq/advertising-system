@@ -60,7 +60,7 @@ class CreateExportRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'dataset' => ['required', 'string', 'in:campaigns,ad_groups,items,keywords,negative_keywords,search_terms,catalog_products'],
+            'dataset' => ['required', 'string', 'in:campaigns,ad_groups,items,keywords,negative_keywords,search_terms,catalog_products,dss_line_items'],
             'format' => ['required', 'string', 'in:csv,xlsx'],
             'filters' => ['sometimes', 'nullable', 'array'],
             'attribution_window' => ['sometimes', 'nullable', 'string', 'in:3d,14d,30d'],

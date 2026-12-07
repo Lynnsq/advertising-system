@@ -22,6 +22,7 @@ final readonly class AnalyticsScopeContext
      * @param  Collection<int, AdGroup>  $adGroups
      * @param  list<int>  $adGroupIds
      * @param  list<int>  $metricEntityIds
+     * @param  list<int>  $itemIds
      */
     public function __construct(
         public bool $hasAccess,
@@ -45,6 +46,8 @@ final readonly class AnalyticsScopeContext
         public array $adGroupIds,
         public string $metricEntityType,
         public array $metricEntityIds,
+        public bool $skuRestricted = false,
+        public array $itemIds = [],
     ) {}
 
     /**

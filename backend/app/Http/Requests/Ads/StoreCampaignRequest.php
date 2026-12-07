@@ -17,8 +17,21 @@ class StoreCampaignRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $merged = [];
+
         if (is_string($this->input('name'))) {
-            $this->merge(['name' => trim((string) $this->input('name'))]);
+            $merged['name'] = trim((string) $this->input('name'));
+        }
+
+        if (
+            $this->input('campaign_type') === 'dss'
+            && ($this->input('targeting_type') === null || trim((string) $this->input('targeting_type')) === '')
+        ) {
+            $merged['targeting_type'] = 'audience';
+        }
+
+        if ($merged !== []) {
+            $this->merge($merged);
         }
     }
 
@@ -41,7 +54,12 @@ class StoreCampaignRequest extends FormRequest
             ],
             'name' => ['required', 'string', 'max:255'],
             'campaign_type' => ['required', 'string', 'in:sponsored_products,sponsored_brands,sponsored_videos,dss'],
-            'targeting_type' => ['required', 'string', 'in:auto,manual,audience'],
+            'targeting_type' => [
+                'required',
+                'string',
+                'in:auto,manual,audience',
+                Rule::when($this->input('campaign_type') === 'dss', ['in:audience']),
+            ],
             'status' => ['sometimes', 'string', 'in:enabled,paused,scheduled,ended,proposal'],
             'daily_budget' => ['required', 'numeric', 'min:0'],
             'total_budget' => ['sometimes', 'nullable', 'numeric', 'min:0'],

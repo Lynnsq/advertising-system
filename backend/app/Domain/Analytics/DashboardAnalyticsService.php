@@ -10,6 +10,7 @@ use App\Models\AdGroup;
 use App\Models\AdItem;
 use App\Models\AdKeyword;
 use App\Models\AdNegativeKeyword;
+use App\Models\DssLineItem;
 use App\Models\StoreDailySale;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -31,6 +32,7 @@ class DashboardAnalyticsService
         'tacos',
         'ctr',
         'cpc',
+        'cpm',
         'cvr',
         'impressions',
         'clicks',
@@ -412,7 +414,9 @@ class DashboardAnalyticsService
     {
         if ($scope->adGroupIds !== []) {
             $adGroupIds = $scope->adGroupIds;
-            $itemIds = AdItem::query()->whereIn('ad_group_id', $adGroupIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+            $itemIds = $scope->skuRestricted && $scope->itemIds !== []
+                ? $scope->itemIds
+                : AdItem::query()->whereIn('ad_group_id', $adGroupIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
             $keywordIds = AdKeyword::query()->whereIn('ad_group_id', $adGroupIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
             $negKeywordIds = AdNegativeKeyword::query()->whereIn('ad_group_id', $adGroupIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
 
@@ -450,12 +454,28 @@ class DashboardAnalyticsService
             return;
         }
 
-        $adGroupIds = AdGroup::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
-        $itemIds = AdItem::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
-        $keywordIds = AdKeyword::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
-        $negKeywordIds = AdNegativeKeyword::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        if ($scope->skuRestricted && $scope->itemIds !== []) {
+            $itemIds = $scope->itemIds;
+            $adGroupIds = AdItem::query()
+                ->whereIn('id', $itemIds)
+                ->pluck('ad_group_id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+            $keywordIds = $adGroupIds !== []
+                ? AdKeyword::query()->whereIn('ad_group_id', $adGroupIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all()
+                : [];
+        } else {
+            $adGroupIds = AdGroup::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+            $itemIds = AdItem::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+            $keywordIds = AdKeyword::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        }
 
-        $query->where(static function (Builder $sub) use ($campaignIds, $adGroupIds, $itemIds, $keywordIds, $negKeywordIds): void {
+        $negKeywordIds = AdNegativeKeyword::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        $dssLineItemIds = DssLineItem::query()->whereIn('campaign_id', $campaignIds)->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+
+        $query->where(static function (Builder $sub) use ($campaignIds, $adGroupIds, $itemIds, $keywordIds, $negKeywordIds, $dssLineItemIds): void {
             $sub->where(static function (Builder $q) use ($campaignIds): void {
                 $q->where('entity_type', 'campaign')->whereIn('entity_id', $campaignIds);
             });
@@ -481,6 +501,12 @@ class DashboardAnalyticsService
             if ($negKeywordIds !== []) {
                 $sub->orWhere(static function (Builder $q) use ($negKeywordIds): void {
                     $q->where('entity_type', 'negative_keyword')->whereIn('entity_id', $negKeywordIds);
+                });
+            }
+
+            if ($dssLineItemIds !== []) {
+                $sub->orWhere(static function (Builder $q) use ($dssLineItemIds): void {
+                    $q->where('entity_type', 'dss_line_item')->whereIn('entity_id', $dssLineItemIds);
                 });
             }
         });

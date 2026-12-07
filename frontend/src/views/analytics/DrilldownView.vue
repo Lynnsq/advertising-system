@@ -50,6 +50,7 @@ const LEVEL_TO_FILTER_PARAM: Record<DrilldownLevel, keyof AnalyticsFilterParams 
   campaign: 'campaign_id',
   ad_group: 'ad_group_id',
   keyword: null,
+  dss_line_item: null,
 };
 
 const { t, te } = useI18n();
@@ -232,6 +233,15 @@ const columns = computed<Array<ProTableColumn<DrilldownRowItem>>>(() => [
     align: 'right',
     sorter: true,
     sortOrder: sortOrderFor('cpc'),
+  },
+  {
+    key: 'cpm',
+    title: t('analytics.metrics.cpm'),
+    width: 115,
+    isNumeric: true,
+    align: 'right',
+    sorter: true,
+    sortOrder: sortOrderFor('cpm'),
   },
   {
     key: 'orders',
@@ -524,8 +534,12 @@ function formatMetaValue(key: string, value: unknown): string {
     const i18nKey = `ads.keywords.matchTypes.${str}`;
     return te(i18nKey) ? t(i18nKey) : str;
   }
-  if (key === 'bid' || key === 'default_bid' || key === 'daily_budget') {
-    return formatCurrency(str, activeCurrency.value, key === 'daily_budget' ? 2 : 4);
+  if (key === 'bid' || key === 'default_bid' || key === 'cpm_bid' || key === 'daily_budget' || key === 'budget') {
+    const decimals = key === 'daily_budget' || key === 'budget' ? 2 : 4;
+    return formatCurrency(str, activeCurrency.value, decimals);
+  }
+  if (key === 'billing_model') {
+    return str.toUpperCase();
   }
   return str;
 }
@@ -534,7 +548,14 @@ function getMetaTags(meta: Record<string, unknown> | null): string[] {
   if (!meta) {
     return [];
   }
-  const hiddenKeys = new Set(['store_id', 'ad_account_id', 'campaign_id', 'ad_group_id', 'owner_user_id']);
+  const hiddenKeys = new Set([
+    'store_id',
+    'ad_account_id',
+    'campaign_id',
+    'ad_group_id',
+    'creative_id',
+    'owner_user_id',
+  ]);
   const tags: string[] = [];
 
   for (const [k, v] of Object.entries(meta)) {
@@ -551,6 +572,7 @@ function getMetaTags(meta: Record<string, unknown> | null): string[] {
       if (k === 'ad_account_name') label = t('ads.common.adAccount');
       else if (k === 'campaign_name') label = t('ads.common.campaign');
       else if (k === 'ad_group_name') label = t('ads.common.adGroup');
+      else if (k === 'creative_name') label = t('dss.fields.creative');
       else if (k === 'store_name') label = t('ads.common.store');
       else if (k === 'seller_type') label = t('ads.common.accountType');
       else if (k === 'platform_code') label = t('analytics.filters.platform');
@@ -762,6 +784,17 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="summary-metric-item">
+              <span class="summary-metric-label">{{ t('analytics.metrics.cpm') }}</span>
+              <MetricNumber
+                :value="drilldownData.summary.cpm"
+                type="currency"
+                :currency="activeCurrency"
+                :decimals="4"
+                strong
+              />
+            </div>
+
+            <div class="summary-metric-item">
               <span class="summary-metric-label">{{ t('analytics.metrics.orders') }}</span>
               <MetricNumber :value="drilldownData.summary.orders" type="number" strong />
             </div>
@@ -783,7 +816,7 @@ onBeforeUnmount(() => {
         :row-key="getRowKey"
         :pagination="paginationConfig"
         :exportable="false"
-        :scroll-x="2150"
+        :scroll-x="2260"
         @refresh="loadDrilldown"
         @change="handleTableChange"
       >
@@ -932,6 +965,16 @@ onBeforeUnmount(() => {
             />
           </template>
 
+          <template v-else-if="column.key === 'cpm'">
+            <MetricNumber
+              :value="asRow(record).metrics.cpm"
+              type="currency"
+              :currency="activeCurrency"
+              :decimals="4"
+              muted-zero
+            />
+          </template>
+
           <template v-else-if="column.key === 'orders'">
             <MetricNumber :value="asRow(record).metrics.orders" type="number" muted-zero />
           </template>
@@ -956,7 +999,11 @@ onBeforeUnmount(() => {
               {{ t('analytics.drilldown.drillAction') }}
             </a-button>
             <span v-else class="deepest-hint">
-              {{ t('analytics.drilldown.deepestHint') }}
+              {{
+                asRow(record).level === 'dss_line_item'
+                  ? t('analytics.drilldown.levels.dss_line_item')
+                  : t('analytics.drilldown.deepestHint')
+              }}
             </span>
           </template>
         </template>

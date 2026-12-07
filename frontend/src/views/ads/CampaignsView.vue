@@ -6,15 +6,19 @@ import { Button, message, notification } from 'ant-design-vue';
 import type { Key, TablePaginationConfig } from 'ant-design-vue/es/table/interface';
 import {
   BankOutlined,
+  CheckCircleOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  ExclamationCircleOutlined,
   GroupOutlined,
   PlusOutlined,
   SearchOutlined,
   SlidersOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons-vue';
 import {
+  batchCampaigns,
   deleteCampaign,
   fetchCampaigns,
   inlineUpdateCampaign,
@@ -24,6 +28,7 @@ import { extractApiError, newIdempotencyKey } from '@/api/http';
 import { fetchAdAccounts } from '@/api/settings';
 import { createExportTask } from '@/api/tasks';
 import MetricNumber from '@/components/MetricNumber/MetricNumber.vue';
+import ExternalChangeBadge from '@/components/ProTable/ExternalChangeBadge.vue';
 import InlineEditableCell from '@/components/ProTable/InlineEditableCell.vue';
 import ProTable from '@/components/ProTable/ProTable.vue';
 import SyncStateBadge from '@/components/ProTable/SyncStateBadge.vue';
@@ -32,14 +37,21 @@ import type { AdAccountItem } from '@/types/phase1';
 import type {
   AdCampaignItem,
   AttributionWindow,
+  BatchMutationAction,
+  BatchMutationPayload,
   BatchMutationResponse,
+  BatchValueType,
   CampaignListQuery,
   DisplayCurrency,
   ExportFormat,
   ProTableColumn,
   ProTablePaginationConfig,
 } from '@/types/phase2';
-import BatchActionModal from './components/BatchActionModal.vue';
+import {
+  isApprovalInterceptedResponse,
+  type ApprovalInterceptedResult,
+} from '@/types/phase5';
+import { getCurrencySymbol } from '@/utils/decimal';
 import CampaignCloneDrawer from './components/CampaignCloneDrawer.vue';
 import CampaignFormDrawer from './components/CampaignFormDrawer.vue';
 import CampaignMultiplierDrawer from './components/CampaignMultiplierDrawer.vue';
@@ -64,7 +76,21 @@ const multiplierDrawerOpen = ref(false);
 const multiplierCampaign = ref<AdCampaignItem | null>(null);
 const cloneDrawerOpen = ref(false);
 const cloneSourceCampaign = ref<AdCampaignItem | null>(null);
+
 const batchModalOpen = ref(false);
+const batchSubmitting = ref(false);
+const batchResultSummary = ref<BatchMutationResponse | null>(null);
+const batchForm = reactive<{
+  operation: 'enable' | 'pause' | 'adjust_budget';
+  mode: 'fixed' | 'delta_percent' | 'delta_fixed';
+  value: number | null;
+  forceAsync: boolean;
+}>({
+  operation: 'enable',
+  mode: 'delta_percent',
+  value: 10,
+  forceAsync: false,
+});
 
 const requiresTenantSelection = computed(
   () => authStore.isPlatformAdmin && !authStore.activeTenant,
@@ -156,6 +182,7 @@ const campaignTypeOptions = computed(() => [
   { value: 'sponsored_products', label: t('ads.campaigns.types.sponsored_products') },
   { value: 'sponsored_brands', label: t('ads.campaigns.types.sponsored_brands') },
   { value: 'sponsored_videos', label: t('ads.campaigns.types.sponsored_videos') },
+  { value: 'dss', label: t('ads.campaigns.types.dss') },
 ]);
 
 const statusOptions = computed(() => [
@@ -429,7 +456,35 @@ function replaceRow(updated: AdCampaignItem): void {
 }
 
 function minBudgetForCampaign(record: AdCampaignItem): number {
-  return record.campaign_type === 'sponsored_products' ? 10 : 50;
+  if (record.campaign_type === 'sponsored_products') {
+    return 10;
+  }
+  if (record.campaign_type === 'dss') {
+    return 25;
+  }
+  return 50;
+}
+
+function showApprovalInterceptedNotification(result: ApprovalInterceptedResult): void {
+  notification.warning({
+    message: t('approvals.messages.interceptedTitle'),
+    description: t('approvals.messages.interceptedDesc', {
+      id: result.approval_request.id,
+    }),
+    duration: 6,
+    btn: () =>
+      h(
+        Button,
+        {
+          type: 'link',
+          size: 'small',
+          onClick: () => {
+            void router.push('/approvals/requests');
+          },
+        },
+        () => t('approvals.messages.interceptedActionLink'),
+      ),
+  });
 }
 
 async function handleInlineUpdate(
@@ -454,7 +509,7 @@ async function handleInlineUpdate(
   record.sync_error = null;
 
   try {
-    const updated = await inlineUpdateCampaign(
+    const res = (await inlineUpdateCampaign(
       record.id,
       {
         field,
@@ -466,10 +521,21 @@ async function handleInlineUpdate(
         displayCurrency: displayCurrency.value,
         mockFault: mockFault.value || undefined,
       },
-    );
-    replaceRow(updated);
-    if (updated.sync_state === 'failed') {
-      message.error(updated.sync_error || t('proTable.syncStates.syncErrorFallback'));
+    )) as AdCampaignItem | ApprovalInterceptedResult;
+
+    if (isApprovalInterceptedResponse(res)) {
+      record.daily_budget = prevBudget;
+      record.status = prevStatus;
+      record.sync_state = prevSyncState;
+      record.sync_error = prevSyncError;
+      showApprovalInterceptedNotification(res);
+      void loadCampaigns();
+      return;
+    }
+
+    replaceRow(res);
+    if (res.sync_state === 'failed') {
+      message.error(res.sync_error || t('proTable.syncStates.syncErrorFallback'));
     } else {
       message.success(t('proTable.inlineEdit.saveSuccess'));
     }
@@ -542,6 +608,13 @@ function openCloneDrawer(record: AdCampaignItem): void {
 }
 
 function drillToAdGroups(record: AdCampaignItem): void {
+  if (record.campaign_type === 'dss') {
+    void router.push({
+      path: '/ads/dss',
+      query: { campaign_id: String(record.id) },
+    });
+    return;
+  }
   void router.push({
     path: '/ads/ad-groups',
     query: { campaign_id: String(record.id) },
@@ -555,6 +628,10 @@ function handleFormSaved(saved: AdCampaignItem): void {
   } else {
     void loadCampaigns();
   }
+}
+
+function handleFormIntercepted(_res: ApprovalInterceptedResult): void {
+  void loadCampaigns();
 }
 
 function handleMultipliersSaved(updated: AdCampaignItem): void {
@@ -584,9 +661,130 @@ async function handleDelete(record: AdCampaignItem): Promise<void> {
   }
 }
 
-async function handleBatchCompleted(_res: BatchMutationResponse): Promise<void> {
-  selectedRowKeys.value = [];
-  await loadCampaigns();
+const batchOperationOptions = computed(() => [
+  { value: 'enable' as const, label: t('ads.batch.enable') },
+  { value: 'pause' as const, label: t('ads.batch.pause') },
+  { value: 'adjust_budget' as const, label: t('ads.batch.adjustBudget') },
+]);
+
+const batchModeOptions = computed(() => [
+  { value: 'fixed' as const, label: t('ads.batch.modeSetFixed') },
+  { value: 'delta_percent' as const, label: t('ads.batch.modeAdjustPct') },
+  { value: 'delta_fixed' as const, label: t('ads.batch.modeAdjustFixed') },
+]);
+
+const batchNeedsValue = computed(() => batchForm.operation === 'adjust_budget');
+const batchPrecision = computed(() => (batchForm.mode === 'delta_percent' ? 2 : 2));
+const batchMin = computed(() => {
+  if (batchForm.mode === 'fixed') return 0.01;
+  if (batchForm.mode === 'delta_percent') return -95;
+  return -10000;
+});
+const batchMax = computed(() => (batchForm.mode === 'delta_percent' ? 1000 : 1000000));
+const batchWillExecuteAsync = computed(
+  () => selectedNumericIds.value.length > 100 || batchForm.forceAsync,
+);
+const currencySymbol = computed(() => getCurrencySymbol(displayCurrency.value));
+
+function openBatchModal(): void {
+  batchResultSummary.value = null;
+  batchForm.operation = 'enable';
+  batchForm.mode = 'delta_percent';
+  batchForm.value = 10;
+  batchForm.forceAsync = selectedNumericIds.value.length > 100;
+  batchModalOpen.value = true;
+}
+
+function resolveCampaignBatchAction(): {
+  action: BatchMutationAction;
+  valueType?: BatchValueType;
+} {
+  if (batchForm.operation === 'enable') {
+    return { action: 'enable' };
+  }
+  if (batchForm.operation === 'pause') {
+    return { action: 'pause' };
+  }
+  if (batchForm.mode === 'fixed') {
+    return { action: 'set_daily_budget', valueType: 'fixed' };
+  }
+  if (batchForm.mode === 'delta_percent') {
+    return { action: 'adjust_daily_budget_pct', valueType: 'delta_percent' };
+  }
+  return { action: 'adjust_daily_budget_fixed', valueType: 'delta_fixed' };
+}
+
+async function handleExecuteBatch(): Promise<void> {
+  if (batchSubmitting.value || selectedNumericIds.value.length === 0) {
+    return;
+  }
+  if (
+    batchNeedsValue.value &&
+    (batchForm.value === null || !Number.isFinite(batchForm.value))
+  ) {
+    message.warning(t('proTable.inlineEdit.invalidValue'));
+    return;
+  }
+
+  const { action, valueType } = resolveCampaignBatchAction();
+  const payload: BatchMutationPayload = {
+    ids: selectedNumericIds.value,
+    action,
+    ...(batchNeedsValue.value
+      ? {
+          value_type: valueType,
+          value: batchForm.value,
+        }
+      : {}),
+    force_async: batchForm.forceAsync || undefined,
+  };
+
+  batchSubmitting.value = true;
+  try {
+    const rawRes = (await batchCampaigns(
+      payload,
+      mockFault.value ? { mockFault: mockFault.value } : undefined,
+    )) as BatchMutationResponse | ApprovalInterceptedResult;
+
+    if (isApprovalInterceptedResponse(rawRes)) {
+      batchModalOpen.value = false;
+      selectedRowKeys.value = [];
+      showApprovalInterceptedNotification(rawRes);
+      await loadCampaigns();
+      return;
+    }
+
+    batchResultSummary.value = rawRes;
+    selectedRowKeys.value = [];
+    await loadCampaigns();
+
+    if (rawRes.mode === 'async') {
+      message.success(
+        t('ads.batch.asyncNotice', {
+          taskId: rawRes.task_id ?? rawRes.task?.id ?? '--',
+          total: rawRes.total,
+        }),
+      );
+    } else if (rawRes.failed > 0) {
+      message.warning(
+        t('ads.batch.syncNotice', {
+          succeeded: rawRes.succeeded,
+          failed: rawRes.failed,
+        }),
+      );
+    } else {
+      message.success(
+        t('ads.batch.syncNotice', {
+          succeeded: rawRes.succeeded,
+          failed: rawRes.failed,
+        }),
+      );
+    }
+  } catch (err: unknown) {
+    message.error(extractApiError(err).message || t('common.requestFailed'));
+  } finally {
+    batchSubmitting.value = false;
+  }
 }
 
 async function handleExport(format: ExportFormat): Promise<void> {
@@ -651,6 +849,8 @@ function campaignTypeColor(type: string): string {
       return 'purple';
     case 'sponsored_videos':
       return 'cyan';
+    case 'dss':
+      return 'geekblue';
     default:
       return 'default';
   }
@@ -871,7 +1071,7 @@ onMounted(async () => {
             type="primary"
             size="small"
             :disabled="keys.length === 0"
-            @click="batchModalOpen = true"
+            @click="openBatchModal"
           >
             {{ t('ads.batch.title') }}
           </a-button>
@@ -880,13 +1080,19 @@ onMounted(async () => {
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
             <div class="name-cell">
-              <button
-                type="button"
-                class="entity-link-btn"
-                @click="drillToAdGroups(asCampaign(record))"
-              >
-                {{ asCampaign(record).name }}
-              </button>
+              <div class="name-title-row">
+                <button
+                  type="button"
+                  class="entity-link-btn"
+                  @click="drillToAdGroups(asCampaign(record))"
+                >
+                  {{ asCampaign(record).name }}
+                </button>
+                <ExternalChangeBadge
+                  :externally-modified="asCampaign(record).externally_modified"
+                  :summary="asCampaign(record).external_change_summary"
+                />
+              </div>
               <span class="entity-sub mono-text">{{ asCampaign(record).external_id }}</span>
             </div>
           </template>
@@ -977,7 +1183,20 @@ onMounted(async () => {
           </template>
 
           <template v-else-if="column.key === 'ad_groups_count'">
+            <a-tooltip
+              v-if="asCampaign(record).campaign_type === 'dss'"
+              :title="t('ads.campaigns.lineItemsCount')"
+            >
+              <button
+                type="button"
+                class="count-link-btn tabular-nums"
+                @click="drillToAdGroups(asCampaign(record))"
+              >
+                {{ asCampaign(record).dss_line_items_count ?? 0 }}
+              </button>
+            </a-tooltip>
             <button
+              v-else
               type="button"
               class="count-link-btn tabular-nums"
               @click="drillToAdGroups(asCampaign(record))"
@@ -1069,7 +1288,13 @@ onMounted(async () => {
                 </a-button>
               </a-tooltip>
 
-              <a-tooltip :title="t('ads.adGroups.drilldown')">
+              <a-tooltip
+                :title="
+                  asCampaign(record).campaign_type === 'dss'
+                    ? t('ads.campaigns.manageLineItems')
+                    : t('ads.adGroups.drilldown')
+                "
+              >
                 <a-button
                   type="link"
                   size="small"
@@ -1130,6 +1355,7 @@ onMounted(async () => {
       :warn-threshold="warnThreshold"
       :mock-fault="mockFault || undefined"
       @saved="handleFormSaved"
+      @intercepted="handleFormIntercepted"
     />
 
     <CampaignMultiplierDrawer
@@ -1148,14 +1374,143 @@ onMounted(async () => {
       @cloned="handleCloned"
     />
 
-    <BatchActionModal
+    <a-modal
       v-model:open="batchModalOpen"
-      entity-type="campaigns"
-      :selected-ids="selectedNumericIds"
-      :currency="displayCurrency"
-      :mock-fault="mockFault || undefined"
-      @completed="handleBatchCompleted"
-    />
+      :title="t('ads.batch.title')"
+      :width="520"
+      :destroy-on-close="true"
+    >
+      <div class="batch-modal-body">
+        <div class="selection-banner">
+          <ThunderboltOutlined class="banner-icon" />
+          <span class="tabular-nums">
+            {{ t('proTable.selectedCount', { count: selectedNumericIds.length }) }}
+          </span>
+        </div>
+
+        <a-form layout="vertical">
+          <a-form-item :label="t('ads.batch.title')">
+            <a-select v-model:value="batchForm.operation" :options="batchOperationOptions" />
+          </a-form-item>
+
+          <template v-if="batchNeedsValue">
+            <a-form-item :label="t('ads.batch.modeLabel')">
+              <a-select v-model:value="batchForm.mode" :options="batchModeOptions" />
+            </a-form-item>
+
+            <a-form-item :label="t('ads.batch.valueLabel')">
+              <a-input-number
+                v-model:value="batchForm.value"
+                :min="batchMin"
+                :max="batchMax"
+                :precision="batchPrecision"
+                :step="batchForm.mode === 'delta_percent' ? 5 : 5"
+                :prefix="batchForm.mode === 'delta_percent' ? undefined : currencySymbol"
+                :addon-after="batchForm.mode === 'delta_percent' ? '%' : displayCurrency"
+                class="full-width-input tabular-nums"
+              />
+            </a-form-item>
+          </template>
+
+          <a-form-item>
+            <a-checkbox
+              v-model:checked="batchForm.forceAsync"
+              :disabled="selectedNumericIds.length > 100"
+            >
+              {{ t('ads.batch.forceAsync') }}
+            </a-checkbox>
+          </a-form-item>
+        </a-form>
+
+        <a-alert
+          v-if="batchWillExecuteAsync && !batchResultSummary"
+          type="info"
+          show-icon
+          :message="
+            t('ads.batch.asyncNotice', {
+              taskId: '--',
+              total: selectedNumericIds.length,
+            })
+          "
+        />
+
+        <div v-if="batchResultSummary" class="batch-result-box">
+          <a-alert
+            v-if="batchResultSummary.mode === 'async'"
+            type="info"
+            show-icon
+            :message="
+              t('ads.batch.asyncNotice', {
+                taskId: batchResultSummary.task_id ?? batchResultSummary.task?.id ?? '--',
+                total: batchResultSummary.total,
+              })
+            "
+          >
+            <template #action>
+              <a-button
+                size="small"
+                type="primary"
+                ghost
+                @click="
+                  batchModalOpen = false;
+                  void router.push('/tasks');
+                "
+              >
+                {{ t('menu.asyncTasks') }}
+              </a-button>
+            </template>
+          </a-alert>
+
+          <template v-else>
+            <a-alert
+              :type="batchResultSummary.failed > 0 ? 'warning' : 'success'"
+              show-icon
+              :message="
+                t('ads.batch.syncNotice', {
+                  succeeded: batchResultSummary.succeeded,
+                  failed: batchResultSummary.failed,
+                })
+              "
+            >
+              <template #icon>
+                <ExclamationCircleOutlined v-if="batchResultSummary.failed > 0" />
+                <CheckCircleOutlined v-else />
+              </template>
+            </a-alert>
+
+            <div
+              v-if="batchResultSummary.errors && batchResultSummary.errors.length > 0"
+              class="batch-errors-list"
+            >
+              <div
+                v-for="errItem in batchResultSummary.errors.slice(0, 8)"
+                :key="errItem.id"
+                class="batch-error-row"
+              >
+                <span class="mono-text">#{{ errItem.id }}</span>
+                <span>{{ errItem.message }}</span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="modal-footer">
+          <a-button @click="batchModalOpen = false">
+            {{ batchResultSummary ? t('common.close') : t('common.cancel') }}
+          </a-button>
+          <a-button
+            type="primary"
+            :loading="batchSubmitting"
+            :disabled="selectedNumericIds.length === 0"
+            @click="handleExecuteBatch"
+          >
+            {{ t('ads.batch.confirmExecute') }}
+          </a-button>
+        </div>
+      </template>
+    </a-modal>
   </section>
 </template>
 
@@ -1222,6 +1577,13 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.name-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .entity-link-btn {
@@ -1306,5 +1668,67 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.batch-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.selection-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.banner-icon {
+  font-size: 14px;
+}
+
+.full-width-input {
+  width: 100%;
+}
+
+.full-width-input :deep(.ant-input-number-input) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.batch-result-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batch-errors-list {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background-color: var(--bg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.batch-error-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--status-danger);
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

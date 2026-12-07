@@ -34,7 +34,7 @@ class BatchAdMutationRequest extends FormRequest
             'action' => [
                 'required',
                 'string',
-                'in:enable,pause,delete,set_bid,adjust_bid_pct,adjust_bid_fixed,set_default_bid,adjust_default_bid_pct,adjust_default_bid_fixed,set_daily_budget,adjust_daily_budget_pct,adjust_daily_budget_fixed',
+                'in:enable,pause,delete,set_bid,adjust_bid_pct,adjust_bid_fixed,set_default_bid,adjust_default_bid_pct,adjust_default_bid_fixed,set_daily_budget,adjust_daily_budget_pct,adjust_daily_budget_fixed,set_cpm_bid,adjust_cpm_bid_pct,adjust_cpm_bid_fixed,set_budget,adjust_budget_pct,adjust_budget_fixed',
             ],
             'value_type' => ['sometimes', 'nullable', 'string', 'in:fixed,percent,delta_fixed,delta_percent'],
             'value' => ['sometimes', 'nullable', 'numeric'],

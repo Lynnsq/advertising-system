@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { message } from 'ant-design-vue';
 import { BankOutlined } from '@ant-design/icons-vue';
@@ -9,12 +9,23 @@ import { useAuthStore } from '@/stores/auth';
 import KeywordsTablePanel from './components/KeywordsTablePanel.vue';
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
 const requiresTenantSelection = computed(
   () => authStore.isPlatformAdmin && !authStore.activeTenant,
 );
+
+const routeAdGroupId = computed<number | undefined>(() => {
+  const num = Number(route.query.ad_group_id);
+  return Number.isInteger(num) && num > 0 ? num : undefined;
+});
+
+const routeCampaignId = computed<number | undefined>(() => {
+  const num = Number(route.query.campaign_id);
+  return Number.isInteger(num) && num > 0 ? num : undefined;
+});
 
 async function handleSwitchTenant(tenantId: number): Promise<void> {
   try {
@@ -57,7 +68,11 @@ async function handleSwitchTenant(tenantId: number): Promise<void> {
       </div>
     </div>
 
-    <KeywordsTablePanel v-else />
+    <KeywordsTablePanel
+      v-else
+      :ad-group-id="routeAdGroupId"
+      :campaign-id="routeCampaignId"
+    />
   </section>
 </template>
 

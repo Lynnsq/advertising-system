@@ -18,6 +18,8 @@ use App\Models\AlertLog;
 use App\Models\AlertRule;
 use App\Models\CatalogProduct;
 use App\Models\DaypartingSchedule;
+use App\Models\DssLineItem;
+use App\Models\ReconciliationLog;
 use App\Models\Scopes\TenantScope;
 use App\Models\Store;
 use App\Models\User;
@@ -65,6 +67,10 @@ class AdScopeGuard
             return false;
         }
 
+        if ($scope->skuList !== [] && ! $this->campaignMatchesSkuList((int) $campaign->tenant_id, (int) $campaign->id, $scope->skuList)) {
+            return false;
+        }
+
         return $this->allowsAccountDimensions($scope, (int) $campaign->ad_account_id, true);
     }
 
@@ -88,6 +94,10 @@ class AdScopeGuard
         }
 
         if ($scope->campaignIds !== [] && ! in_array((int) $adGroup->campaign_id, $scope->campaignIds, true)) {
+            return false;
+        }
+
+        if ($scope->skuList !== [] && ! $this->adGroupMatchesSkuList((int) $adGroup->tenant_id, (int) $adGroup->id, $scope->skuList)) {
             return false;
         }
 
@@ -147,6 +157,10 @@ class AdScopeGuard
             return false;
         }
 
+        if ($scope->skuList !== [] && ! $this->adGroupMatchesSkuList((int) $keyword->tenant_id, (int) $keyword->ad_group_id, $scope->skuList)) {
+            return false;
+        }
+
         return $this->allowsAccountDimensions($scope, (int) $keyword->ad_account_id, false);
     }
 
@@ -170,6 +184,10 @@ class AdScopeGuard
         }
 
         if ($scope->campaignIds !== [] && ! in_array((int) $negativeKeyword->campaign_id, $scope->campaignIds, true)) {
+            return false;
+        }
+
+        if ($scope->skuList !== [] && ! $this->campaignMatchesSkuList((int) $negativeKeyword->tenant_id, (int) $negativeKeyword->campaign_id, $scope->skuList)) {
             return false;
         }
 
@@ -199,7 +217,54 @@ class AdScopeGuard
             return false;
         }
 
+        if ($scope->skuList !== [] && ! $this->campaignMatchesSkuList((int) $schedule->tenant_id, (int) $schedule->campaign_id, $scope->skuList)) {
+            return false;
+        }
+
         return $this->allowsAccountDimensions($scope, (int) $schedule->ad_account_id, false);
+    }
+
+    public function allowsDssLineItem(User $user, DssLineItem $lineItem): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $lineItem->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        $scope = $this->dataScopeResolver->resolveForUser($user, (int) $lineItem->tenant_id);
+        if ($scope->isAll()) {
+            return true;
+        }
+
+        if ($this->isCompletelyEmptyScope($scope)) {
+            return false;
+        }
+
+        if ($scope->campaignIds !== [] && ! in_array((int) $lineItem->campaign_id, $scope->campaignIds, true)) {
+            return false;
+        }
+
+        if ($scope->skuList !== [] && ! $this->campaignMatchesSkuList((int) $lineItem->tenant_id, (int) $lineItem->campaign_id, $scope->skuList)) {
+            return false;
+        }
+
+        return $this->allowsAccountDimensions($scope, (int) $lineItem->ad_account_id, false);
+    }
+
+    public function allowsReconciliationLog(User $user, ReconciliationLog $log): bool
+    {
+        if ($user->is_platform_admin) {
+            return true;
+        }
+
+        if ((int) $log->tenant_id !== (int) $user->tenant_id) {
+            return false;
+        }
+
+        return $this->allowsAccountIdForTenant($user, (int) $log->tenant_id, (int) $log->ad_account_id);
     }
 
     public function allowsAlertRule(User $user, AlertRule $rule): bool
@@ -221,11 +286,11 @@ class AdScopeGuard
             return false;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
-        return $this->allowsAccountDimensions($scope, (int) $rule->ad_account_id, false);
+        return $this->allowsAccountIdForTenant($user, (int) $rule->tenant_id, (int) $rule->ad_account_id);
     }
 
     public function allowsAlertLog(User $user, AlertLog $log): bool
@@ -247,11 +312,11 @@ class AdScopeGuard
             return false;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
-        return $this->allowsAccountDimensions($scope, (int) $log->ad_account_id, false);
+        return $this->allowsAccountIdForTenant($user, (int) $log->tenant_id, (int) $log->ad_account_id);
     }
 
     public function allowsAdCreative(User $user, AdCreative $creative): bool
@@ -269,11 +334,15 @@ class AdScopeGuard
             return true;
         }
 
-        if ($scope->platformIds === [] && $scope->storeIds === [] && $scope->adAccountIds === []) {
+        if ($this->isCompletelyEmptyScope($scope)) {
             return false;
         }
 
-        return $this->allowsAccountDimensions($scope, (int) $creative->ad_account_id, false);
+        if ($creative->campaign_id !== null && $scope->campaignIds !== [] && ! in_array((int) $creative->campaign_id, $scope->campaignIds, true)) {
+            return false;
+        }
+
+        return $this->allowsAccountIdForTenant($user, (int) $creative->tenant_id, (int) $creative->ad_account_id);
     }
 
     /**
@@ -479,6 +548,48 @@ class AdScopeGuard
         }
 
         return true;
+    }
+
+    /**
+     * @param  list<string>  $skuList
+     */
+    private function campaignMatchesSkuList(int $tenantId, int $campaignId, array $skuList): bool
+    {
+        return $this->dataScopeResolver->withoutAdDataScope(
+            static fn (): bool => AdItem::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $tenantId)
+                ->where('campaign_id', $campaignId)
+                ->whereIn('sku', $skuList)
+                ->exists(),
+        );
+    }
+
+    /**
+     * @param  list<string>  $skuList
+     */
+    private function adGroupMatchesSkuList(int $tenantId, int $adGroupId, array $skuList): bool
+    {
+        return $this->dataScopeResolver->withoutAdDataScope(
+            static fn (): bool => AdItem::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $tenantId)
+                ->where('ad_group_id', $adGroupId)
+                ->whereIn('sku', $skuList)
+                ->exists(),
+        );
+    }
+
+    private function allowsAccountIdForTenant(User $user, int $tenantId, int $adAccountId): bool
+    {
+        $adAccount = $this->dataScopeResolver->withoutAdDataScope(
+            static fn (): ?AdAccount => AdAccount::withoutGlobalScope(TenantScope::class)
+                ->find($adAccountId),
+        );
+
+        if (! $adAccount instanceof AdAccount || (int) $adAccount->tenant_id !== $tenantId) {
+            return false;
+        }
+
+        return $this->dataScopeResolver->allowsAdAccount($user, $adAccount);
     }
 
     private function isCompletelyEmptyScope(ResolvedDataScope $scope): bool

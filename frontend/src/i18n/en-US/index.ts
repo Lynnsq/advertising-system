@@ -1,6 +1,7 @@
 import phase2EnUS from './phase2';
 import phase3EnUS from './phase3';
 import phase4EnUS from './phase4';
+import phase5EnUS from './phase5';
 
 const enUS = {
   app: {
@@ -100,7 +101,7 @@ const enUS = {
   },
   layout: {
     workbenchTitle: 'AdOps Multi-Tenant Console',
-    phaseBadge: 'Phase 1 RBAC',
+    phaseBadge: 'V1.0 Enterprise',
     collapseSidebar: 'Collapse sidebar',
     expandSidebar: 'Expand sidebar',
     activeTenant: 'Active Tenant',
@@ -164,6 +165,7 @@ const enUS = {
     ...phase2EnUS.menu,
     ...phase3EnUS.menu,
     ...phase4EnUS.menu,
+    ...phase5EnUS.menu,
   },
   overview: {
     pageTitle: 'IAM & Tenancy Command Center',
@@ -575,10 +577,30 @@ const enUS = {
   proTable: phase2EnUS.proTable,
   ads: {
     ...phase2EnUS.ads,
+    metrics: {
+      ...phase2EnUS.ads.metrics,
+      cpm: phase5EnUS.dss.metrics.cpm,
+    },
+    campaigns: {
+      ...phase2EnUS.ads.campaigns,
+      ...phase5EnUS.dssCampaignTargeting,
+      validation: {
+        ...phase2EnUS.ads.campaigns.validation,
+        dssDailyMin: phase5EnUS.dssCampaignTargeting.dssMinDailyBudget,
+        dssTotalMin: phase5EnUS.dssCampaignTargeting.dssMinTotalBudget,
+      },
+    },
     creatives: phase4EnUS.creatives,
+    dss: phase5EnUS.dss,
   },
   catalog: phase2EnUS.catalog,
-  tasks: phase2EnUS.tasks,
+  tasks: {
+    ...phase2EnUS.tasks,
+    types: {
+      ...phase2EnUS.tasks.types,
+      export_dss_line_items: phase5EnUS.dss.exportTaskLabel,
+    },
+  },
   phase2: {
     ...phase2EnUS.phase2,
     proTable: phase2EnUS.proTable,
@@ -586,8 +608,41 @@ const enUS = {
     catalog: phase2EnUS.catalog,
     tasks: phase2EnUS.tasks,
   },
-  dashboard: phase3EnUS.dashboard,
-  analytics: phase3EnUS.analytics,
+  dashboard: {
+    ...phase3EnUS.dashboard,
+    trends: {
+      ...phase3EnUS.dashboard.trends,
+      entityTypes: {
+        ...phase3EnUS.dashboard.trends.entityTypes,
+        dss_line_item: phase5EnUS.reconciliation.entityTypes.dss_line_item,
+      },
+    },
+  },
+  analytics: {
+    ...phase3EnUS.analytics,
+    metrics: {
+      ...phase3EnUS.analytics.metrics,
+      cpm: phase5EnUS.dss.metrics.cpm,
+    },
+    drilldown: {
+      ...phase3EnUS.analytics.drilldown,
+      levels: {
+        ...phase3EnUS.analytics.drilldown.levels,
+        dss_line_item: phase5EnUS.reconciliation.entityTypes.dss_line_item,
+      },
+      metaKeys: {
+        ...phase3EnUS.analytics.drilldown.metaKeys,
+        ...phase5EnUS.dss.drilldownMetaKeys,
+      },
+    },
+    quadrant: {
+      ...phase3EnUS.analytics.quadrant,
+      entityTypes: {
+        ...phase3EnUS.analytics.quadrant.entityTypes,
+        dss_line_item: phase5EnUS.reconciliation.entityTypes.dss_line_item,
+      },
+    },
+  },
   charts: phase3EnUS.charts,
   phase3: phase3EnUS,
   automation: phase4EnUS.automation,
@@ -596,6 +651,14 @@ const enUS = {
   creatives: phase4EnUS.creatives,
   buyBoxGuard: phase4EnUS.buyBoxGuard,
   phase4: phase4EnUS,
+  approvals: phase5EnUS.approvals,
+  reconciliation: phase5EnUS.reconciliation,
+  dss: phase5EnUS.dss,
+  externalChange: phase5EnUS.externalChange,
+  fineDataScopes: phase5EnUS.fineDataScopes,
+  approvalSettings: phase5EnUS.approvalSettings,
+  dssCampaignTargeting: phase5EnUS.dssCampaignTargeting,
+  phase5: phase5EnUS,
 };
 
 export default enUS;

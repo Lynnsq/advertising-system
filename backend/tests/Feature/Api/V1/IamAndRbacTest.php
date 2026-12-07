@@ -6,6 +6,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Domain\Tenancy\TenantContext;
 use App\Models\AdAccount;
+use App\Models\AdCampaign;
 use App\Models\Department;
 use App\Models\Permission;
 use App\Models\Role;
@@ -370,16 +371,21 @@ class IamAndRbacTest extends TestCase
         $acmeStore = Store::withoutGlobalScopes()->where('tenant_id', $acme->id)->where('code', 'WM-US-1P-01')->firstOrFail();
         $novaStore = Store::withoutGlobalScopes()->where('tenant_id', $nova->id)->where('code', 'NOVA-US-3P-01')->firstOrFail();
         $acmeAccount = AdAccount::withoutGlobalScopes()->where('tenant_id', $acme->id)->where('external_id', 'WM-ACC-1003')->firstOrFail();
+        $acmeCmp1 = AdCampaign::withoutGlobalScopes()->where('tenant_id', $acme->id)->where('external_id', 'CMP-ACME-1006')->firstOrFail();
+        $acmeCmp2 = AdCampaign::withoutGlobalScopes()->where('tenant_id', $acme->id)->where('external_id', 'CMP-ACME-1007')->firstOrFail();
+        $novaCmp = AdCampaign::withoutGlobalScopes()->where('tenant_id', $nova->id)->where('external_id', 'CMP-NOVA-2001')->firstOrFail();
 
         $token = $this->loginAndGetToken('admin@acme.test');
 
         $indexResp = $this->withToken($token)->getJson('/api/v1/iam/data-scopes');
         $indexResp->assertStatus(200)
             ->assertJsonPath('code', ApiResponse::CODE_OK);
-        $this->assertCount(3, (array) $indexResp->json('data.items'));
+        $this->assertCount(4, (array) $indexResp->json('data.items'));
         $this->assertCount(3, (array) $indexResp->json('data.options.stores'));
         $this->assertCount(4, (array) $indexResp->json('data.options.ad_accounts'));
         $this->assertCount(3, (array) $indexResp->json('data.options.roles'));
+        $this->assertCount(11, (array) $indexResp->json('data.options.campaigns'));
+        $this->assertCount(11, (array) $indexResp->json('data.options.skus'));
 
         // Cross-tenant subject rejected with 422
         $this->withToken($token)->putJson('/api/v1/iam/data-scopes', [
@@ -398,7 +404,18 @@ class IamAndRbacTest extends TestCase
             'ad_account_ids' => [],
         ])->assertStatus(422)->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
 
+        // Cross-tenant campaign_id rejected with 422
+        $this->withToken($token)->putJson('/api/v1/iam/data-scopes', [
+            'subject_type' => 'user',
+            'subject_id' => $acmeOperator->id,
+            'scope_mode' => 'custom',
+            'campaign_ids' => [$novaCmp->id],
+        ])->assertStatus(422)->assertJsonPath('code', ApiResponse::CODE_VALIDATION_ERROR);
+
         // Valid custom scope upsert
+        $expectedCmpIds = [(int) $acmeCmp1->id, (int) $acmeCmp2->id];
+        sort($expectedCmpIds);
+
         $customUpsert = $this->withToken($token)->putJson('/api/v1/iam/data-scopes', [
             'subject_type' => 'user',
             'subject_id' => $acmeOperator->id,
@@ -407,14 +424,15 @@ class IamAndRbacTest extends TestCase
             'store_ids' => [$acmeStore->id],
             'ad_account_ids' => [$acmeAccount->id],
             'sku_list' => ['SKU-100', 'SKU-200'],
-            'campaign_ids' => [101, 202],
+            'campaign_ids' => [$acmeCmp1->id, $acmeCmp2->id],
         ]);
         $customUpsert->assertStatus(200)
             ->assertJsonPath('data.subject_name', 'Acme 3P Operator')
             ->assertJsonPath('data.scope_mode', 'custom')
             ->assertJsonPath('data.store_ids', [$acmeStore->id])
             ->assertJsonPath('data.ad_account_ids', [$acmeAccount->id])
-            ->assertJsonPath('data.sku_list', ['SKU-100', 'SKU-200']);
+            ->assertJsonPath('data.sku_list', ['SKU-100', 'SKU-200'])
+            ->assertJsonPath('data.campaign_ids', $expectedCmpIds);
 
         // Switch to 'all' clears custom arrays
         $allUpsert = $this->withToken($token)->putJson('/api/v1/iam/data-scopes', [

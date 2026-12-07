@@ -40,6 +40,10 @@ return [
         'sp_min_total_budget' => '50.00',
         'sb_min_daily_budget' => '50.00',
         'sb_min_total_budget' => '100.00',
+        'dss_min_daily_budget' => '25.00',
+        'dss_min_total_budget' => '50.00',
+        'dss_min_cpm_bid' => '2.0000',
+        'dss_min_line_item_budget' => '50.00',
         'max_multiplier_pct' => '900.0000',
     ],
 
@@ -71,6 +75,14 @@ return [
             'max_duration_sec' => 45,
             'max_file_size_kb' => 512000,
             'allowed_formats' => ['mp4', 'mov'],
+            'require_https_urls' => true,
+        ],
+        'dss_display' => [
+            'allowed_sizes' => ['300x250', '728x90', '970x250', '320x50', '160x600', '300x600', '1200x628'],
+            'max_headline_length' => 60,
+            'max_brand_name_length' => 35,
+            'max_file_size_kb' => 5120,
+            'allowed_formats' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
             'require_https_urls' => true,
         ],
         'prohibited_claims' => [

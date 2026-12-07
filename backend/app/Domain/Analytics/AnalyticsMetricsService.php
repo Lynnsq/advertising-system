@@ -27,6 +27,7 @@ class AnalyticsMetricsService
     public const array SCALE_4_METRICS = [
         'roas',
         'cpc',
+        'cpm',
     ];
 
     public function __construct(

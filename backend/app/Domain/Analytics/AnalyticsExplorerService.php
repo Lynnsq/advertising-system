@@ -11,6 +11,7 @@ use App\Models\AdGroup;
 use App\Models\AdItem;
 use App\Models\AdKeyword;
 use App\Models\AdPlacementDailyMetric;
+use App\Models\DssLineItem;
 use App\Models\User;
 use App\Support\MetricsCalculator;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -33,6 +34,7 @@ class AnalyticsExplorerService
         'campaign',
         'ad_group',
         'keyword',
+        'dss_line_item',
     ];
 
     /**
@@ -62,6 +64,7 @@ class AnalyticsExplorerService
         'acos',
         'tacos',
         'cpc',
+        'cpm',
     ];
 
     public function __construct(
@@ -119,7 +122,7 @@ class AnalyticsExplorerService
             tenantId: $scope->tenantId,
         );
 
-        $rawItems = in_array($level, ['campaign', 'ad_group', 'keyword'], true)
+        $rawItems = in_array($level, ['campaign', 'ad_group', 'keyword', 'dss_line_item'], true)
             ? $this->buildEntityDrilldownItems($scope, $level, $nextLevel, $normalizedKeyword, $storeSalesMap)
             : $this->buildAccountDimensionDrilldownItems($scope, $level, $nextLevel, $normalizedKeyword, $storeSalesMap);
 
@@ -409,6 +412,10 @@ class AnalyticsExplorerService
         $entityIds = array_keys($entities);
         if ($entityType === 'account' && $scope->campaignRestricted) {
             $metricsAccByEntity = $this->aggregateRestrictedAccountMetrics($scope);
+        } elseif ($entityType === 'campaign' && $scope->skuRestricted) {
+            $metricsAccByEntity = $this->aggregateSkuItemMetricsByParent($scope, 'campaign_id', $entityIds);
+        } elseif ($entityType === 'ad_group' && $scope->skuRestricted) {
+            $metricsAccByEntity = $this->aggregateSkuItemMetricsByParent($scope, 'ad_group_id', $entityIds);
         } elseif ($entityType === 'campaign' && $scope->adGroupIds !== []) {
             $metricsAccByEntity = [];
             foreach ($entityIds as $cid) {
@@ -860,7 +867,9 @@ class AnalyticsExplorerService
 
             $campaignIds = $campaigns->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
 
-            if ($scope->adGroupIds !== []) {
+            if ($scope->skuRestricted) {
+                $accByCampaign = $this->aggregateSkuItemMetricsByParent($scope, 'campaign_id', $campaignIds);
+            } elseif ($scope->adGroupIds !== []) {
                 $accByCampaign = [];
                 foreach ($campaignIds as $cid) {
                     $accByCampaign[$cid] = $this->emptyMetricAccumulator();
@@ -900,7 +909,7 @@ class AnalyticsExplorerService
                     'label' => $campaign->name,
                     'code' => $campaign->external_id,
                     'level' => 'campaign',
-                    'next_level' => $nextLevel,
+                    'next_level' => $campaign->campaign_type === 'dss' ? 'dss_line_item' : $nextLevel,
                     'filter_param' => 'campaign_id',
                     'filter_value' => $id,
                     'meta' => [
@@ -932,6 +941,13 @@ class AnalyticsExplorerService
             if ($scope->adGroupIds !== []) {
                 $query->whereIn('id', $scope->adGroupIds);
             }
+            if ($scope->skuRestricted) {
+                $allowedGroupIds = $this->resolveSkuAllowedAdGroupIds($scope);
+                if ($allowedGroupIds === []) {
+                    return [];
+                }
+                $query->whereIn('id', $allowedGroupIds);
+            }
 
             if ($keyword !== null) {
                 $term = '%'.$keyword.'%';
@@ -947,7 +963,9 @@ class AnalyticsExplorerService
             }
 
             $groupIds = $groups->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
-            $accByGroup = $this->aggregateEntityMetricsByEntityId('ad_group', $groupIds, $scope);
+            $accByGroup = $scope->skuRestricted
+                ? $this->aggregateSkuItemMetricsByParent($scope, 'ad_group_id', $groupIds)
+                : $this->aggregateEntityMetricsByEntityId('ad_group', $groupIds, $scope);
 
             foreach ($groups as $group) {
                 $id = (int) $group->id;
@@ -982,6 +1000,71 @@ class AnalyticsExplorerService
             return $items;
         }
 
+        if ($level === 'dss_line_item') {
+            $query = DssLineItem::query()
+                ->with(['adAccount.store', 'campaign', 'creative'])
+                ->whereIn('ad_account_id', $scope->accountIds);
+
+            if ($scope->campaignRestricted) {
+                if ($scope->campaignIds === []) {
+                    return [];
+                }
+                $query->whereIn('campaign_id', $scope->campaignIds);
+            }
+
+            if ($keyword !== null) {
+                $term = '%'.$keyword.'%';
+                $query->where(static function ($sub) use ($term): void {
+                    $sub->where('name', 'like', $term)->orWhere('external_id', 'like', $term);
+                });
+            }
+
+            /** @var Collection<int, DssLineItem> $lineItems */
+            $lineItems = $query->orderBy('id')->get();
+            if ($lineItems->isEmpty()) {
+                return [];
+            }
+
+            $lineItemIds = $lineItems->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+            $accByLineItem = $this->aggregateEntityMetricsByEntityId('dss_line_item', $lineItemIds, $scope);
+
+            foreach ($lineItems as $lineItem) {
+                $id = (int) $lineItem->id;
+                $storeId = (int) ($lineItem->adAccount?->store_id ?? 0);
+                $storeIds = $storeId > 0 ? [$storeId] : [];
+                [$storeTotalSales, $organicSales] = $this->sumStoreSalesForIds($storeIds, $storeSalesMap);
+                $acc = $accByLineItem[$id] ?? $this->emptyMetricAccumulator();
+
+                $items[] = [
+                    'dimension_key' => (string) $id,
+                    'dimension_id' => $id,
+                    'label' => $lineItem->name,
+                    'code' => $lineItem->external_id,
+                    'level' => 'dss_line_item',
+                    'next_level' => null,
+                    'filter_param' => null,
+                    'filter_value' => null,
+                    'meta' => [
+                        'ad_account_id' => (int) $lineItem->ad_account_id,
+                        'ad_account_name' => $lineItem->adAccount?->name,
+                        'campaign_id' => (int) $lineItem->campaign_id,
+                        'campaign_name' => $lineItem->campaign?->name,
+                        'creative_id' => $lineItem->creative_id !== null ? (int) $lineItem->creative_id : null,
+                        'creative_name' => $lineItem->creative?->name,
+                        'billing_model' => $lineItem->billing_model,
+                        'cpm_bid' => (string) $lineItem->cpm_bid,
+                        'budget' => (string) $lineItem->budget,
+                        'status' => $lineItem->status,
+                    ],
+                    'metrics' => $this->finalizeAccumulator($acc, $storeTotalSales, $organicSales, $scope->attributionWindow),
+                    '_acc' => $acc,
+                    '_store_ids' => $storeId > 0 ? [$storeId => true] : [],
+                ];
+            }
+
+            return $items;
+        }
+
         // keyword level
         $query = AdKeyword::query()
             ->with(['campaign', 'adGroup', 'adAccount.store'])
@@ -992,6 +1075,13 @@ class AnalyticsExplorerService
         }
         if ($scope->adGroupIds !== []) {
             $query->whereIn('ad_group_id', $scope->adGroupIds);
+        }
+        if ($scope->skuRestricted) {
+            $allowedGroupIds = $this->resolveSkuAllowedAdGroupIds($scope);
+            if ($allowedGroupIds === []) {
+                return [];
+            }
+            $query->whereIn('ad_group_id', $allowedGroupIds);
         }
 
         if ($keyword !== null) {
@@ -1379,6 +1469,13 @@ class AnalyticsExplorerService
             if ($scope->adGroupIds !== []) {
                 $query->whereIn('id', $scope->adGroupIds);
             }
+            if ($scope->skuRestricted) {
+                $allowedGroupIds = $this->resolveSkuAllowedAdGroupIds($scope);
+                if ($allowedGroupIds === []) {
+                    return [];
+                }
+                $query->whereIn('id', $allowedGroupIds);
+            }
 
             foreach ($query->orderBy('id')->get() as $group) {
                 $entities[(int) $group->id] = [
@@ -1407,6 +1504,12 @@ class AnalyticsExplorerService
             if ($scope->adGroupIds !== []) {
                 $query->whereIn('ad_group_id', $scope->adGroupIds);
             }
+            if ($scope->skuRestricted) {
+                if ($scope->itemIds === []) {
+                    return [];
+                }
+                $query->whereIn('id', $scope->itemIds);
+            }
 
             foreach ($query->orderBy('id')->get() as $item) {
                 $entities[(int) $item->id] = [
@@ -1427,6 +1530,39 @@ class AnalyticsExplorerService
             return $entities;
         }
 
+        if ($entityType === 'dss_line_item') {
+            $query = DssLineItem::query()
+                ->with(['campaign', 'adAccount', 'creative'])
+                ->whereIn('ad_account_id', $scope->accountIds);
+            if ($scope->campaignRestricted) {
+                if ($scope->campaignIds === []) {
+                    return [];
+                }
+                $query->whereIn('campaign_id', $scope->campaignIds);
+            }
+
+            foreach ($query->orderBy('id')->get() as $lineItem) {
+                $entities[(int) $lineItem->id] = [
+                    'label' => $lineItem->name,
+                    'code' => $lineItem->external_id,
+                    'store_id' => (int) ($lineItem->adAccount?->store_id ?? 0),
+                    'meta' => [
+                        'ad_account_id' => (int) $lineItem->ad_account_id,
+                        'campaign_id' => (int) $lineItem->campaign_id,
+                        'campaign_name' => $lineItem->campaign?->name,
+                        'creative_id' => $lineItem->creative_id !== null ? (int) $lineItem->creative_id : null,
+                        'creative_name' => $lineItem->creative?->name,
+                        'billing_model' => $lineItem->billing_model,
+                        'cpm_bid' => (string) $lineItem->cpm_bid,
+                        'budget' => (string) $lineItem->budget,
+                        'status' => $lineItem->status,
+                    ],
+                ];
+            }
+
+            return $entities;
+        }
+
         // keyword
         $query = AdKeyword::query()
             ->with(['campaign', 'adGroup', 'adAccount'])
@@ -1436,6 +1572,13 @@ class AnalyticsExplorerService
         }
         if ($scope->adGroupIds !== []) {
             $query->whereIn('ad_group_id', $scope->adGroupIds);
+        }
+        if ($scope->skuRestricted) {
+            $allowedGroupIds = $this->resolveSkuAllowedAdGroupIds($scope);
+            if ($allowedGroupIds === []) {
+                return [];
+            }
+            $query->whereIn('ad_group_id', $allowedGroupIds);
         }
 
         foreach ($query->orderBy('id')->get() as $kw) {
@@ -1454,6 +1597,76 @@ class AnalyticsExplorerService
         }
 
         return $entities;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function resolveSkuAllowedAdGroupIds(AnalyticsScopeContext $scope): array
+    {
+        if ($scope->itemIds === []) {
+            return [];
+        }
+
+        return AdItem::query()
+            ->whereIn('id', $scope->itemIds)
+            ->pluck('ad_group_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<int>  $parentIds
+     * @return array<int, array<string, mixed>>
+     */
+    private function aggregateSkuItemMetricsByParent(
+        AnalyticsScopeContext $scope,
+        string $parentColumn,
+        array $parentIds,
+    ): array {
+        $accumulators = [];
+        foreach ($parentIds as $parentId) {
+            $accumulators[$parentId] = $this->emptyMetricAccumulator();
+        }
+
+        if ($scope->itemIds === [] || $parentIds === []) {
+            return $accumulators;
+        }
+
+        $scopedItems = AdItem::query()
+            ->select(['id', $parentColumn])
+            ->whereIn('id', $scope->itemIds)
+            ->whereIn($parentColumn, $parentIds)
+            ->get();
+
+        if ($scopedItems->isEmpty()) {
+            return $accumulators;
+        }
+
+        $itemIds = $scopedItems->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        $accByItem = $this->aggregateEntityMetricsByEntityId('item', $itemIds, $scope);
+
+        foreach ($scopedItems as $item) {
+            $parentId = (int) $item->getAttribute($parentColumn);
+            $itemAcc = $accByItem[(int) $item->id] ?? null;
+            if ($itemAcc !== null && isset($accumulators[$parentId])) {
+                $this->addToAccumulator(
+                    $accumulators[$parentId],
+                    $itemAcc['impressions'],
+                    $itemAcc['clicks'],
+                    $itemAcc['orders'],
+                    $itemAcc['units'],
+                    $itemAcc['spend6'],
+                    $itemAcc['adv6'],
+                    $itemAcc['other6'],
+                );
+            }
+        }
+
+        return $accumulators;
     }
 
     /**
@@ -1548,6 +1761,10 @@ class AnalyticsExplorerService
 
     private function resolveNextDrilldownLevel(string $level): ?string
     {
+        if (in_array($level, ['keyword', 'dss_line_item'], true)) {
+            return null;
+        }
+
         $index = array_search($level, self::DRILLDOWN_LEVELS, true);
         if ($index === false || ! isset(self::DRILLDOWN_LEVELS[$index + 1])) {
             return null;

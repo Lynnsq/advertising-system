@@ -59,6 +59,16 @@ class AdEntityMutationService
             'sync_error' => null,
         ];
 
+        $existingExtra = $entity->getAttribute('extra_attributes');
+        if (is_array($existingExtra) && (($existingExtra['externally_modified'] ?? false) === true)) {
+            $mergedExtra = $existingExtra;
+            if (isset($normalizedAttributes['extra_attributes']) && is_array($normalizedAttributes['extra_attributes'])) {
+                $mergedExtra = [...$mergedExtra, ...$normalizedAttributes['extra_attributes']];
+            }
+            $mergedExtra['externally_modified'] = false;
+            $pendingAttributes['extra_attributes'] = $mergedExtra;
+        }
+
         $entity->forceFill($pendingAttributes)->save();
 
         return $this->syncPersistedEntity(
@@ -407,6 +417,37 @@ class AdEntityMutationService
             }
 
             $normalized['bid'] = $this->metricsCalculator->normalizeDecimal($normalized['bid'], 4);
+        } elseif ($entityType === 'dss_line_item' && (array_key_exists('cpm_bid', $normalized) || array_key_exists('budget', $normalized))) {
+            $cpmBidRaw = array_key_exists('cpm_bid', $normalized)
+                ? $normalized['cpm_bid']
+                : $entity->getAttribute('cpm_bid');
+            $budgetRaw = array_key_exists('budget', $normalized)
+                ? $normalized['budget']
+                : $entity->getAttribute('budget');
+
+            $dssErrors = $this->ruleValidator->validateDssLineItem(
+                cpmBid: is_numeric($cpmBidRaw) ? $cpmBidRaw : (string) $cpmBidRaw,
+                budget: is_numeric($budgetRaw) ? $budgetRaw : (string) $budgetRaw,
+                tenantId: $tenantId,
+            );
+
+            if ($dssErrors !== []) {
+                $errorField = match (true) {
+                    ! array_key_exists('cpm_bid', $normalized) => 'budget',
+                    ! array_key_exists('budget', $normalized) => 'cpm_bid',
+                    str_contains(strtolower($dssErrors[0]), 'budget') && ! str_contains(strtolower($dssErrors[0]), 'cpm') => 'budget',
+                    default => 'cpm_bid',
+                };
+
+                throw ValidationException::withMessages([$errorField => $dssErrors]);
+            }
+
+            if (array_key_exists('cpm_bid', $normalized)) {
+                $normalized['cpm_bid'] = $this->metricsCalculator->normalizeDecimal($normalized['cpm_bid'], 4);
+            }
+            if (array_key_exists('budget', $normalized)) {
+                $normalized['budget'] = $this->metricsCalculator->normalizeDecimal($normalized['budget'], 2);
+            }
         }
 
         return $normalized;
@@ -466,9 +507,12 @@ class AdEntityMutationService
             return;
         }
 
-        $hasBudgetChange = array_key_exists('daily_budget', $changedAttributes) || array_key_exists('total_budget', $changedAttributes);
+        $hasBudgetChange = array_key_exists('daily_budget', $changedAttributes)
+            || array_key_exists('total_budget', $changedAttributes)
+            || array_key_exists('budget', $changedAttributes);
         $hasBidOrMultiplierChange = array_key_exists('bid', $changedAttributes)
             || array_key_exists('default_bid', $changedAttributes)
+            || array_key_exists('cpm_bid', $changedAttributes)
             || (isset($changedAttributes['extra_attributes']) && is_array($changedAttributes['extra_attributes']) && (
                 array_key_exists('placement_multipliers', $changedAttributes['extra_attributes'])
                 || array_key_exists('platform_multipliers', $changedAttributes['extra_attributes'])

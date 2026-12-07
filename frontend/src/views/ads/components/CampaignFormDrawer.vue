@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, h, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { message } from 'ant-design-vue';
+import { Button, message, notification } from 'ant-design-vue';
 import type { FormInstance, Rule } from 'ant-design-vue/es/form';
 import { createCampaign, updateCampaign } from '@/api/ads';
 import { extractApiError } from '@/api/http';
@@ -15,6 +16,10 @@ import type {
   PlacementMultipliers,
   PlatformMultipliers,
 } from '@/types/phase2';
+import {
+  isApprovalInterceptedResponse,
+  type ApprovalInterceptedResult,
+} from '@/types/phase5';
 import { dayjs, isValidTimezone } from '@/utils/dayjs';
 import { getCurrencySymbol } from '@/utils/decimal';
 
@@ -24,12 +29,16 @@ const props = withDefaults(
     campaign?: AdCampaignItem | null;
     adAccounts: AdAccountItem[];
     defaultAdAccountId?: number;
+    defaultCampaignType?: string;
+    defaultTargetingType?: string;
     warnThreshold?: number;
     mockFault?: string;
   }>(),
   {
     campaign: null,
     defaultAdAccountId: undefined,
+    defaultCampaignType: 'sponsored_products',
+    defaultTargetingType: 'manual',
     warnThreshold: 2.5,
     mockFault: undefined,
   },
@@ -38,9 +47,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:open': [value: boolean];
   saved: [campaign: AdCampaignItem];
+  intercepted: [result: ApprovalInterceptedResult];
 }>();
 
 const { t } = useI18n();
+const router = useRouter();
 const appStore = useAppStore();
 
 const saving = ref(false);
@@ -113,6 +124,7 @@ const campaignTypeOptions = computed(() => [
   { value: 'sponsored_products', label: t('ads.campaigns.types.sponsored_products') },
   { value: 'sponsored_brands', label: t('ads.campaigns.types.sponsored_brands') },
   { value: 'sponsored_videos', label: t('ads.campaigns.types.sponsored_videos') },
+  { value: 'dss', label: t('ads.campaigns.types.dss') },
 ]);
 
 const targetingTypeOptions = computed(() => {
@@ -121,6 +133,9 @@ const targetingTypeOptions = computed(() => {
       { value: 'auto', label: t('ads.campaigns.targetingTypes.auto') },
       { value: 'manual', label: t('ads.campaigns.targetingTypes.manual') },
     ];
+  }
+  if (formState.campaign_type === 'dss') {
+    return [{ value: 'audience', label: t('ads.campaigns.targetingTypes.audience') }];
   }
   return [{ value: 'manual', label: t('ads.campaigns.targetingTypes.manual') }];
 });
@@ -136,37 +151,64 @@ const biddingStrategyOptions = computed(() => [
   { value: 'fixed', label: t('ads.common.biddingFixed') },
 ]);
 
-const minDailyBudget = computed<number>(() =>
-  formState.campaign_type === 'sponsored_products' ? 10 : 50,
-);
+const minDailyBudget = computed<number>(() => {
+  if (formState.campaign_type === 'sponsored_products') {
+    return 10;
+  }
+  if (formState.campaign_type === 'dss') {
+    return 25;
+  }
+  return 50;
+});
 
-const minTotalBudget = computed<number>(() =>
-  formState.campaign_type === 'sponsored_products' ? 50 : 100,
-);
+const minTotalBudget = computed<number>(() => {
+  if (formState.campaign_type === 'sponsored_products' || formState.campaign_type === 'dss') {
+    return 50;
+  }
+  return 100;
+});
+
+const minDailyErrorMessage = computed<string>(() => {
+  if (formState.campaign_type === 'sponsored_products') {
+    return t('ads.campaigns.validation.spDailyMin');
+  }
+  if (formState.campaign_type === 'dss') {
+    return t('ads.campaigns.validation.dssDailyMin');
+  }
+  return t('ads.campaigns.validation.sbDailyMin');
+});
+
+const minTotalErrorMessage = computed<string>(() => {
+  if (formState.campaign_type === 'sponsored_products') {
+    return t('ads.campaigns.validation.spTotalMin');
+  }
+  if (formState.campaign_type === 'dss') {
+    return t('ads.campaigns.validation.dssTotalMin');
+  }
+  return t('ads.campaigns.validation.sbTotalMin');
+});
 
 const minBidReference = computed<number>(() => {
   if (formState.campaign_type === 'sponsored_brands' || formState.campaign_type === 'sponsored_videos') {
     return 0.5;
+  }
+  if (formState.campaign_type === 'dss') {
+    return 2.0;
   }
   return formState.targeting_type === 'auto' ? 0.2 : 0.3;
 });
 
 const budgetWarnings = computed<string[]>(() => {
   const warnings: string[] = [];
-  const isSp = formState.campaign_type === 'sponsored_products';
   const daily = formState.daily_budget;
   const total = formState.total_budget;
 
   if (daily !== null && Number.isFinite(daily) && daily < minDailyBudget.value) {
-    warnings.push(
-      isSp ? t('ads.campaigns.validation.spDailyMin') : t('ads.campaigns.validation.sbDailyMin'),
-    );
+    warnings.push(minDailyErrorMessage.value);
   }
   if (total !== null && Number.isFinite(total)) {
     if (total < minTotalBudget.value) {
-      warnings.push(
-        isSp ? t('ads.campaigns.validation.spTotalMin') : t('ads.campaigns.validation.sbTotalMin'),
-      );
+      warnings.push(minTotalErrorMessage.value);
     }
     if (daily !== null && Number.isFinite(daily) && total < daily) {
       warnings.push(t('ads.campaigns.validation.totalGeDaily'));
@@ -198,11 +240,7 @@ const formRules = computed<Record<string, Rule[]>>(() => ({
       validator: async (_rule: unknown, val: unknown) => {
         const num = typeof val === 'number' ? val : Number(val);
         if (!Number.isFinite(num) || num < minDailyBudget.value) {
-          throw new Error(
-            formState.campaign_type === 'sponsored_products'
-              ? t('ads.campaigns.validation.spDailyMin')
-              : t('ads.campaigns.validation.sbDailyMin'),
-          );
+          throw new Error(minDailyErrorMessage.value);
         }
       },
       trigger: 'change',
@@ -216,11 +254,7 @@ const formRules = computed<Record<string, Rule[]>>(() => ({
         }
         const num = Number(val);
         if (!Number.isFinite(num) || num < minTotalBudget.value) {
-          throw new Error(
-            formState.campaign_type === 'sponsored_products'
-              ? t('ads.campaigns.validation.spTotalMin')
-              : t('ads.campaigns.validation.sbTotalMin'),
-          );
+          throw new Error(minTotalErrorMessage.value);
         }
         if (
           formState.daily_budget !== null &&
@@ -267,14 +301,21 @@ watch(
         ...(cmp.platform_multipliers ?? extra.platform_multipliers ?? {}),
       };
     } else {
+      const initType = props.defaultCampaignType || 'sponsored_products';
+      const initTargeting =
+        initType === 'dss'
+          ? 'audience'
+          : props.defaultTargetingType && props.defaultTargetingType !== 'audience'
+            ? props.defaultTargetingType
+            : 'manual';
       formState.ad_account_id = props.defaultAdAccountId ?? props.adAccounts[0]?.id;
       formState.name = '';
-      formState.campaign_type = 'sponsored_products';
-      formState.targeting_type = 'manual';
+      formState.campaign_type = initType;
+      formState.targeting_type = initTargeting;
       formState.status = 'enabled';
-      formState.bidding_strategy = 'dynamic';
-      formState.daily_budget = 50;
-      formState.total_budget = 500;
+      formState.bidding_strategy = initType === 'dss' ? 'fixed' : 'dynamic';
+      formState.daily_budget = initType === 'dss' ? 100 : 50;
+      formState.total_budget = initType === 'dss' ? 1000 : 500;
       formState.budget_rollover = false;
       formState.start_date = todayInAppTz();
       formState.end_date = undefined;
@@ -291,11 +332,40 @@ watch(
 watch(
   () => formState.campaign_type,
   (nextType) => {
-    if (nextType !== 'sponsored_products' && formState.targeting_type === 'auto') {
+    if (isEditMode.value) {
+      return;
+    }
+    if (nextType === 'dss') {
+      formState.targeting_type = 'audience';
+    } else if (nextType !== 'sponsored_products') {
+      formState.targeting_type = 'manual';
+    } else if (formState.targeting_type === 'audience') {
       formState.targeting_type = 'manual';
     }
   },
 );
+
+function showApprovalInterceptedNotification(result: ApprovalInterceptedResult): void {
+  notification.warning({
+    message: t('approvals.messages.interceptedTitle'),
+    description: t('approvals.messages.interceptedDesc', {
+      id: result.approval_request.id,
+    }),
+    duration: 6,
+    btn: () =>
+      h(
+        Button,
+        {
+          type: 'link',
+          size: 'small',
+          onClick: () => {
+            void router.push('/approvals/requests');
+          },
+        },
+        () => t('approvals.messages.interceptedActionLink'),
+      ),
+  });
+}
 
 async function handleSubmit(): Promise<void> {
   if (saving.value) {
@@ -314,13 +384,19 @@ async function handleSubmit(): Promise<void> {
   saving.value = true;
   try {
     const reqOptions = props.mockFault ? { mockFault: props.mockFault } : undefined;
-    const extraAttrs = {
-      ...(props.campaign?.extra_attributes ?? {}),
-      base_bid: formState.base_bid,
-      bidding_strategy: formState.bidding_strategy,
-      placement_multipliers: formState.placement_multipliers,
-      platform_multipliers: formState.platform_multipliers,
-    };
+    const isDss = formState.campaign_type === 'dss';
+    const extraAttrs = isDss
+      ? {
+          ...(props.campaign?.extra_attributes ?? {}),
+          bidding_strategy: formState.bidding_strategy,
+        }
+      : {
+          ...(props.campaign?.extra_attributes ?? {}),
+          base_bid: formState.base_bid,
+          bidding_strategy: formState.bidding_strategy,
+          placement_multipliers: formState.placement_multipliers,
+          platform_multipliers: formState.platform_multipliers,
+        };
 
     let saved: AdCampaignItem;
     if (props.campaign) {
@@ -333,11 +409,26 @@ async function handleSubmit(): Promise<void> {
         start_date: formState.start_date,
         end_date: formState.end_date || null,
         bidding_strategy: formState.bidding_strategy,
-        placement_multipliers: formState.placement_multipliers,
-        platform_multipliers: formState.platform_multipliers,
+        ...(isDss
+          ? {}
+          : {
+              placement_multipliers: formState.placement_multipliers,
+              platform_multipliers: formState.platform_multipliers,
+            }),
         extra_attributes: extraAttrs,
       };
-      saved = await updateCampaign(props.campaign.id, payload, reqOptions);
+      const res = (await updateCampaign(
+        props.campaign.id,
+        payload,
+        reqOptions,
+      )) as AdCampaignItem | ApprovalInterceptedResult;
+      if (isApprovalInterceptedResponse(res)) {
+        showApprovalInterceptedNotification(res);
+        emit('intercepted', res);
+        emit('update:open', false);
+        return;
+      }
+      saved = res;
     } else {
       const payload: CampaignCreatePayload = {
         ad_account_id: formState.ad_account_id,
@@ -351,8 +442,12 @@ async function handleSubmit(): Promise<void> {
         start_date: formState.start_date,
         end_date: formState.end_date || null,
         bidding_strategy: formState.bidding_strategy,
-        placement_multipliers: formState.placement_multipliers,
-        platform_multipliers: formState.platform_multipliers,
+        ...(isDss
+          ? {}
+          : {
+              placement_multipliers: formState.placement_multipliers,
+              platform_multipliers: formState.platform_multipliers,
+            }),
         extra_attributes: extraAttrs,
       };
       saved = await createCampaign(payload, reqOptions);
@@ -412,7 +507,7 @@ async function handleSubmit(): Promise<void> {
           <a-select
             v-model:value="formState.targeting_type"
             :options="targetingTypeOptions"
-            :disabled="isEditMode"
+            :disabled="isEditMode || formState.campaign_type === 'dss'"
           />
         </a-form-item>
 
@@ -420,6 +515,14 @@ async function handleSubmit(): Promise<void> {
           <a-select v-model:value="formState.status" :options="statusOptions" />
         </a-form-item>
       </div>
+
+      <a-alert
+        v-if="formState.campaign_type === 'dss'"
+        type="info"
+        show-icon
+        class="budget-warning-alert"
+        :message="t('ads.campaigns.audienceAutoLockedHint')"
+      />
 
       <div class="form-grid-3">
         <a-form-item :label="t('ads.campaigns.dailyBudget')" name="daily_budget">
@@ -485,7 +588,12 @@ async function handleSubmit(): Promise<void> {
         </a-form-item>
       </div>
 
-      <a-collapse v-model:activeKey="multiplierExpanded" ghost class="multiplier-collapse">
+      <a-collapse
+        v-if="formState.campaign_type !== 'dss'"
+        v-model:activeKey="multiplierExpanded"
+        ghost
+        class="multiplier-collapse"
+      >
         <a-collapse-panel key="multipliers" :header="t('ads.multiplier.title')">
           <MultiplierCalculator
             v-model:base-bid="formState.base_bid"

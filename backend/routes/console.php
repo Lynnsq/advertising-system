@@ -14,3 +14,4 @@ Schedule::command('automation:buybox-patrol')->everyFifteenMinutes()->withoutOve
 Schedule::command('automation:run-rules')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('automation:run-dayparting')->hourly()->withoutOverlapping();
 Schedule::command('alerts:evaluate')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('reconciliation:run --mode=incremental')->everyThirtyMinutes()->withoutOverlapping();

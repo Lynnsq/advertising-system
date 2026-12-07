@@ -25,6 +25,7 @@ import { extractApiError, newIdempotencyKey } from '@/api/http';
 import { fetchAdAccounts } from '@/api/settings';
 import { createExportTask } from '@/api/tasks';
 import MetricNumber from '@/components/MetricNumber/MetricNumber.vue';
+import ExternalChangeBadge from '@/components/ProTable/ExternalChangeBadge.vue';
 import InlineEditableCell from '@/components/ProTable/InlineEditableCell.vue';
 import ProTable from '@/components/ProTable/ProTable.vue';
 import SyncStateBadge from '@/components/ProTable/SyncStateBadge.vue';
@@ -1015,7 +1016,13 @@ onMounted(async () => {
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'keyword_text'">
           <div class="keyword-cell">
-            <span class="keyword-main">{{ asKeyword(record).keyword_text }}</span>
+            <div class="keyword-title-row">
+              <span class="keyword-main">{{ asKeyword(record).keyword_text }}</span>
+              <ExternalChangeBadge
+                :externally-modified="asKeyword(record).externally_modified"
+                :summary="asKeyword(record).external_change_summary"
+              />
+            </div>
             <span class="keyword-ext mono-text">{{ asKeyword(record).external_id }}</span>
           </div>
         </template>
@@ -1251,6 +1258,13 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.keyword-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .keyword-main {

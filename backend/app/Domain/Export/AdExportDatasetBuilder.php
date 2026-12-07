@@ -15,6 +15,7 @@ use App\Models\AdItem;
 use App\Models\AdKeyword;
 use App\Models\AdNegativeKeyword;
 use App\Models\CatalogProduct;
+use App\Models\DssLineItem;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CurrencyConverter;
@@ -41,6 +42,7 @@ class AdExportDatasetBuilder
         'negative_keywords',
         'search_terms',
         'catalog_products',
+        'dss_line_items',
     ];
 
     /**
@@ -115,6 +117,7 @@ class AdExportDatasetBuilder
             'ACOS',
             'CTR',
             'CPC',
+            'CPM',
             'CVR',
         ];
 
@@ -256,6 +259,25 @@ class AdExportDatasetBuilder
                 'Auto Pause On Stockout',
                 'Last Checked At',
             ],
+            'dss_line_items' => [
+                'ID',
+                'External ID',
+                'Line Item Name',
+                'Campaign',
+                'Ad Account',
+                'Store',
+                'Marketplace',
+                'Creative',
+                'Billing Model',
+                'CPM Bid',
+                'Budget',
+                'Audience Segments',
+                'Placement Slots',
+                'Status',
+                'Sync State',
+                'Account Currency',
+                ...$metricHeaders,
+            ],
         };
     }
 
@@ -347,6 +369,7 @@ class AdExportDatasetBuilder
                         'items' => ['adAccount', 'campaign', 'adGroup', 'catalogProduct'],
                         'keywords', 'negative_keywords' => ['adAccount', 'campaign', 'adGroup'],
                         'catalog_products' => ['store'],
+                        'dss_line_items' => ['adAccount.store', 'campaign', 'creative'],
                         default => [],
                     };
 
@@ -354,7 +377,7 @@ class AdExportDatasetBuilder
                         $query->with($with);
                     }
 
-                    /** @var Collection<int, AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct> $chunk */
+                    /** @var Collection<int, AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct|DssLineItem> $chunk */
                     $chunk = $query
                         ->where('id', '>', $lastId)
                         ->orderBy('id')
@@ -408,6 +431,7 @@ class AdExportDatasetBuilder
                             'keywords' => $this->mapKeywordRow($record, $windowLabel, $displayCurrency, $computed),
                             'negative_keywords' => $this->mapNegativeKeywordRow($record),
                             'catalog_products' => $this->mapCatalogProductRow($record, $tenantId, $displayCurrency, $asOfDate),
+                            'dss_line_items' => $this->mapDssLineItemRow($record, $windowLabel, $displayCurrency, $computed),
                         };
                     }
 
@@ -658,7 +682,7 @@ class AdExportDatasetBuilder
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct>
+     * @return Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct|DssLineItem>
      */
     private function buildEntityQuery(
         string $dataset,
@@ -666,7 +690,7 @@ class AdExportDatasetBuilder
         ResolvedDataScope $scope,
         array $filters,
     ): Builder {
-        /** @var Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct> $query */
+        /** @var Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct|DssLineItem> $query */
         $query = match ($dataset) {
             'campaigns' => AdCampaign::query(),
             'ad_groups' => AdGroup::query(),
@@ -674,6 +698,7 @@ class AdExportDatasetBuilder
             'keywords' => AdKeyword::query(),
             'negative_keywords' => AdNegativeKeyword::query(),
             'catalog_products' => CatalogProduct::query(),
+            'dss_line_items' => DssLineItem::query(),
         };
 
         $this->applyResolvedDataScope($query, $dataset, $tenantId, $scope);
@@ -690,7 +715,7 @@ class AdExportDatasetBuilder
     }
 
     /**
-     * @param  Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct>  $query
+     * @param  Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct|DssLineItem>  $query
      */
     private function applyResolvedDataScope(
         Builder $query,
@@ -769,6 +794,16 @@ class AdExportDatasetBuilder
                 $query->whereIn('id', $scope->campaignIds);
             }
 
+            if ($scope->skuList !== []) {
+                $query->whereIn('id', function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                    $sub->select('campaign_id')
+                        ->from('ad_items')
+                        ->where('tenant_id', $tenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('sku', $scope->skuList);
+                });
+            }
+
             return;
         }
 
@@ -778,8 +813,34 @@ class AdExportDatasetBuilder
             $query->whereIn('campaign_id', $scope->campaignIds);
         }
 
-        if ($dataset === 'items' && $scope->skuList !== []) {
-            $query->whereIn('sku', $scope->skuList);
+        if ($scope->skuList !== []) {
+            if ($dataset === 'items') {
+                $query->whereIn('sku', $scope->skuList);
+            } elseif ($dataset === 'ad_groups') {
+                $query->whereIn('id', function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                    $sub->select('ad_group_id')
+                        ->from('ad_items')
+                        ->where('tenant_id', $tenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('sku', $scope->skuList);
+                });
+            } elseif ($dataset === 'keywords') {
+                $query->whereIn('ad_group_id', function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                    $sub->select('ad_group_id')
+                        ->from('ad_items')
+                        ->where('tenant_id', $tenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('sku', $scope->skuList);
+                });
+            } elseif (in_array($dataset, ['negative_keywords', 'dss_line_items'], true)) {
+                $query->whereIn('campaign_id', function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                    $sub->select('campaign_id')
+                        ->from('ad_items')
+                        ->where('tenant_id', $tenantId)
+                        ->whereNull('deleted_at')
+                        ->whereIn('sku', $scope->skuList);
+                });
+            }
         }
     }
 
@@ -818,7 +879,7 @@ class AdExportDatasetBuilder
     }
 
     /**
-     * @param  Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct>  $query
+     * @param  Builder<AdCampaign|AdGroup|AdItem|AdKeyword|AdNegativeKeyword|CatalogProduct|DssLineItem>  $query
      * @param  array<string, mixed>  $filters
      */
     private function applyAdEntityFilters(Builder $query, string $dataset, array $filters): void
@@ -833,6 +894,7 @@ class AdExportDatasetBuilder
         $ownerUserId = $this->parsePositiveInt($filters['owner_user_id'] ?? null);
         $campaignId = $this->parsePositiveInt($filters['campaign_id'] ?? null);
         $adGroupId = $this->parsePositiveInt($filters['ad_group_id'] ?? null);
+        $creativeId = $this->parsePositiveInt($filters['creative_id'] ?? null);
         $campaignType = $this->parseTrimmedString($filters['campaign_type'] ?? null);
         $targetingType = $this->parseTrimmedString($filters['targeting_type'] ?? null);
         $matchType = $this->parseTrimmedString($filters['match_type'] ?? null);
@@ -899,12 +961,16 @@ class AdExportDatasetBuilder
             }
         }
 
-        if ($adGroupId !== null && $dataset !== 'campaigns') {
+        if ($adGroupId !== null && ! in_array($dataset, ['campaigns', 'dss_line_items'], true)) {
             if ($dataset === 'ad_groups') {
                 $query->where('id', $adGroupId);
             } else {
                 $query->where('ad_group_id', $adGroupId);
             }
+        }
+
+        if ($creativeId !== null && $dataset === 'dss_line_items') {
+            $query->where('creative_id', $creativeId);
         }
 
         if ($dataset === 'campaigns') {
@@ -941,7 +1007,7 @@ class AdExportDatasetBuilder
             $term = '%'.$keyword.'%';
             $query->where(function (Builder $sub) use ($dataset, $term): void {
                 match ($dataset) {
-                    'campaigns', 'ad_groups' => $sub
+                    'campaigns', 'ad_groups', 'dss_line_items' => $sub
                         ->where('name', 'like', $term)
                         ->orWhere('external_id', 'like', $term),
                     'items' => $sub
@@ -1094,6 +1160,16 @@ class AdExportDatasetBuilder
 
                 if ($scope->campaignIds !== []) {
                     $query->whereIn('stm.campaign_id', $scope->campaignIds);
+                }
+
+                if ($scope->skuList !== []) {
+                    $query->whereIn('stm.campaign_id', function (QueryBuilder $sub) use ($tenantId, $scope): void {
+                        $sub->select('campaign_id')
+                            ->from('ad_items')
+                            ->where('tenant_id', $tenantId)
+                            ->whereNull('deleted_at')
+                            ->whereIn('sku', $scope->skuList);
+                    });
                 }
             }
         }
@@ -1539,6 +1615,42 @@ class AdExportDatasetBuilder
      * @param  array<string, mixed>  $computed
      * @return list<scalar|null>
      */
+    private function mapDssLineItemRow(DssLineItem $lineItem, string $windowLabel, string $displayCurrency, array $computed): array
+    {
+        /** @var AdAccount|null $account */
+        $account = $lineItem->adAccount;
+        $audienceSegments = is_array($lineItem->audience_segments)
+            ? implode(', ', array_map(static fn (mixed $v): string => (string) $v, $lineItem->audience_segments))
+            : '';
+        $placementSlots = is_array($lineItem->placement_slots)
+            ? implode(', ', array_map(static fn (mixed $v): string => (string) $v, $lineItem->placement_slots))
+            : '';
+
+        return [
+            (int) $lineItem->id,
+            $lineItem->external_id,
+            $lineItem->name,
+            $lineItem->campaign?->name,
+            $account?->name,
+            $account?->store?->name,
+            $account?->marketplace,
+            $lineItem->creative?->name,
+            strtoupper((string) $lineItem->billing_model),
+            $this->metricsCalculator->normalizeDecimal($lineItem->cpm_bid, 4),
+            $this->metricsCalculator->normalizeDecimal($lineItem->budget, 2),
+            $audienceSegments,
+            $placementSlots,
+            $lineItem->status,
+            $lineItem->sync_state,
+            $account?->currency,
+            ...$this->formatMetricCells($windowLabel, $displayCurrency, $computed),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $computed
+     * @return list<scalar|null>
+     */
     private function formatMetricCells(string $windowLabel, string $displayCurrency, array $computed): array
     {
         return [
@@ -1556,6 +1668,7 @@ class AdExportDatasetBuilder
             (string) ($computed['acos'] ?? '0.00'),
             (string) ($computed['ctr'] ?? '0.00'),
             (string) ($computed['cpc'] ?? '0.0000'),
+            (string) ($computed['cpm'] ?? '0.0000'),
             (string) ($computed['cvr'] ?? '0.00'),
         ];
     }
@@ -1706,6 +1819,7 @@ class AdExportDatasetBuilder
             'ad_groups' => 'ad_group',
             'items' => 'item',
             'keywords' => 'keyword',
+            'dss_line_items' => 'dss_line_item',
             default => null,
         };
     }
