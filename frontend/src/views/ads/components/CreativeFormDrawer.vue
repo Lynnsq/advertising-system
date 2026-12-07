@@ -111,36 +111,57 @@ const accountOptions = computed(() => {
   return list;
 });
 
-const creativeTypeOptions = computed(() => {
-  const opts: Array<{ value: string; label: string }> = [
-    { value: 'sb_banner', label: t('creatives.types.sb_banner') },
-    { value: 'sv_video', label: t('creatives.types.sv_video') },
-  ];
-  if (activeCreative.value?.creative_type === 'dss_display') {
-    opts.push({ value: 'dss_display', label: t('creatives.types.dss_display') });
-  }
-  return opts;
-});
+const DSS_STANDARD_SIZE_PRESETS = [
+  { label: '300×250', width: 300, height: 250 },
+  { label: '728×90', width: 728, height: 90 },
+  { label: '970×250', width: 970, height: 250 },
+  { label: '320×50', width: 320, height: 50 },
+  { label: '160×600', width: 160, height: 600 },
+  { label: '1200×628', width: 1200, height: 628 },
+] as const;
+
+const DSS_ALLOWED_SIZES = [
+  '300x250',
+  '728x90',
+  '970x250',
+  '320x50',
+  '160x600',
+  '300x600',
+  '1200x628',
+] as const;
+
+const DSS_ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'gif', 'webp'] as const;
+const DSS_MAX_FILE_SIZE_KB = 5120;
+
+const creativeTypeOptions = computed(() => [
+  { value: 'sb_banner', label: t('creatives.types.sb_banner') },
+  { value: 'sv_video', label: t('creatives.types.sv_video') },
+  { value: 'dss_display', label: t('creatives.types.dss_display') },
+]);
 
 const campaignOptions = computed(() => {
+  const isDss = formState.creative_type === 'dss_display';
   const targetCampaignType =
     formState.creative_type === 'sb_banner'
       ? 'sponsored_brands'
       : formState.creative_type === 'sv_video'
         ? 'sponsored_videos'
-        : null;
+        : 'dss';
 
   const filtered = props.campaigns
     .filter((c) => {
       if (formState.ad_account_id && c.ad_account_id !== formState.ad_account_id) {
         return false;
       }
+      if (isDss) {
+        return c.campaign_type === 'dss';
+      }
       return c.campaign_type === 'sponsored_brands' || c.campaign_type === 'sponsored_videos';
     })
     .slice()
     .sort((a, b) => {
-      const aMatch = targetCampaignType && a.campaign_type === targetCampaignType ? 0 : 1;
-      const bMatch = targetCampaignType && b.campaign_type === targetCampaignType ? 0 : 1;
+      const aMatch = a.campaign_type === targetCampaignType ? 0 : 1;
+      const bMatch = b.campaign_type === targetCampaignType ? 0 : 1;
       if (aMatch !== bMatch) {
         return aMatch - bMatch;
       }
@@ -178,6 +199,15 @@ const formatOptions = computed(() => {
     return [
       { value: 'mp4', label: 'MP4' },
       { value: 'mov', label: 'MOV' },
+    ];
+  }
+  if (formState.creative_type === 'dss_display') {
+    return [
+      { value: 'png', label: 'PNG' },
+      { value: 'jpg', label: 'JPG' },
+      { value: 'jpeg', label: 'JPEG' },
+      { value: 'gif', label: 'GIF' },
+      { value: 'webp', label: 'WEBP' },
     ];
   }
   return [
@@ -263,6 +293,7 @@ const specChecklist = computed<CreativeSpecCheckItem[]>(() => {
   const kb = formState.file_size_kb ?? 0;
   const fmt = formState.format.trim().toLowerCase();
   const duration = formState.duration_sec;
+  const nameTrimmed = formState.name.trim();
   const headlineTrimmed = formState.headline.trim();
   const brandTrimmed = formState.brand_name.trim();
 
@@ -411,6 +442,78 @@ const specChecklist = computed<CreativeSpecCheckItem[]>(() => {
           ? `Headline (${headlineTrimmed.length}/60) & brand (${brandTrimmed.length}/${brandMaxLength}) valid`
           : `Headline must be 1-60 chars and brand 2-${brandMaxLength} chars`,
     });
+  } else if (type === 'dss_display') {
+    const namePassed = nameTrimmed.length > 0;
+    checks.push({
+      key: 'name',
+      passed: namePassed,
+      status: namePassed ? 'pass' : 'fail',
+      expected: isZh ? '非空素材名称' : 'Non-empty name',
+      actual: namePassed ? nameTrimmed : '--',
+      message: isZh
+        ? namePassed
+          ? '创意名称已填写'
+          : '创意名称不能为空'
+        : namePassed
+          ? 'Creative name is present'
+          : 'Creative name is required',
+    });
+
+    const dimsPositive = w > 0 && h > 0;
+    const sizeKey = dimsPositive ? `${w}x${h}` : '';
+    const resPassed =
+      dimsPositive && (DSS_ALLOWED_SIZES as readonly string[]).includes(sizeKey);
+    checks.push({
+      key: 'resolution',
+      passed: resPassed,
+      status: resPassed ? 'pass' : 'fail',
+      expected: DSS_ALLOWED_SIZES.join(', '),
+      actual: dimsPositive ? `${w} × ${h} px` : '--',
+      message: isZh
+        ? resPassed
+          ? `展示创意尺寸符合 DSS 规范 (${w}×${h})`
+          : `DSS 展示尺寸须为以下标准尺寸之一：${DSS_ALLOWED_SIZES.join(', ')}`
+        : resPassed
+          ? `Display creative dimensions (${w}x${h}) match allowed DSS sizes`
+          : `Display dimensions must be one of: ${DSS_ALLOWED_SIZES.join(', ')}`,
+    });
+
+    const sizePassed = kb > 0 && kb <= DSS_MAX_FILE_SIZE_KB;
+    checks.push({
+      key: 'file_size',
+      passed: sizePassed,
+      status: sizePassed ? 'pass' : 'fail',
+      expected: `<= ${DSS_MAX_FILE_SIZE_KB.toLocaleString()} KB`,
+      actual: kb > 0 ? `${kb.toLocaleString()} KB` : '--',
+      message: isZh
+        ? sizePassed
+          ? `文件体积符合规范 (${kb.toLocaleString()} KB <= ${DSS_MAX_FILE_SIZE_KB.toLocaleString()} KB)`
+          : `文件大小须在 1~${DSS_MAX_FILE_SIZE_KB.toLocaleString()} KB 之间`
+        : sizePassed
+          ? `File size (${kb.toLocaleString()} KB) is within ${DSS_MAX_FILE_SIZE_KB.toLocaleString()} KB limit`
+          : `File size must be > 0 and <= ${DSS_MAX_FILE_SIZE_KB.toLocaleString()} KB`,
+    });
+
+    const formatPassed =
+      fmt === '' || (DSS_ALLOWED_FORMATS as readonly string[]).includes(fmt);
+    checks.push({
+      key: 'format',
+      passed: formatPassed,
+      status: formatPassed ? 'pass' : 'fail',
+      expected: DSS_ALLOWED_FORMATS.join('/').toUpperCase(),
+      actual: fmt ? fmt.toUpperCase() : '--',
+      message: isZh
+        ? formatPassed
+          ? fmt
+            ? `图片格式符合 DSS 展示规范 (${fmt.toUpperCase()})`
+            : '未指定冲突格式'
+          : `DSS 展示创意格式必须为 ${DSS_ALLOWED_FORMATS.join('/').toUpperCase()}`
+        : formatPassed
+          ? fmt
+            ? `Image format (${fmt.toUpperCase()}) complies with DSS display specs`
+            : 'No conflicting format specified'
+          : `DSS display format must be ${DSS_ALLOWED_FORMATS.join('/').toUpperCase()}`,
+    });
   } else {
     const headlineOk = headlineTrimmed.length <= 60;
     checks.push({
@@ -429,7 +532,7 @@ const specChecklist = computed<CreativeSpecCheckItem[]>(() => {
     formState.name,
   ]);
   const isAllCapsShouting =
-    headlineTrimmed.length >= 5 &&
+    headlineTrimmed.length >= 4 &&
     /[A-Za-z]/.test(headlineTrimmed) &&
     headlineTrimmed === headlineTrimmed.toUpperCase() &&
     headlineTrimmed !== headlineTrimmed.toLowerCase();
@@ -586,6 +689,26 @@ watch(
   },
 );
 
+watch(
+  () => formState.creative_type,
+  (nextType) => {
+    if (isEditMode.value || !formState.campaign_id) {
+      return;
+    }
+    const selected = props.campaigns.find((c) => c.id === formState.campaign_id);
+    if (!selected) {
+      return;
+    }
+    const valid =
+      nextType === 'dss_display'
+        ? selected.campaign_type === 'dss'
+        : selected.campaign_type !== 'dss';
+    if (!valid) {
+      formState.campaign_id = undefined;
+    }
+  },
+);
+
 function handleCreativeTypeChange(nextType: unknown): void {
   if (isEditMode.value) {
     return;
@@ -596,11 +719,29 @@ function handleCreativeTypeChange(nextType: unknown): void {
     formState.duration_sec = 15;
     formState.file_size_kb = 12800;
     formState.format = 'mp4';
+  } else if (nextType === 'dss_display') {
+    formState.width = 300;
+    formState.height = 250;
+    formState.duration_sec = null;
+    formState.file_size_kb = 240;
+    formState.format = 'png';
   } else if (nextType === 'sb_banner') {
     formState.width = 1200;
     formState.height = 628;
     formState.duration_sec = null;
     formState.file_size_kb = 480;
+    formState.format = 'png';
+  }
+}
+
+function applyDssSizePreset(width: number, height: number): void {
+  formState.width = width;
+  formState.height = height;
+  formState.duration_sec = null;
+  if (!formState.file_size_kb || formState.file_size_kb > DSS_MAX_FILE_SIZE_KB) {
+    formState.file_size_kb = 240;
+  }
+  if (!(DSS_ALLOWED_FORMATS as readonly string[]).includes(formState.format.trim().toLowerCase())) {
     formState.format = 'png';
   }
 }
@@ -612,6 +753,8 @@ function applyCompliantPreset(): void {
     formState.duration_sec = 15;
     formState.file_size_kb = 12800;
     formState.format = 'mp4';
+  } else if (formState.creative_type === 'dss_display') {
+    applyDssSizePreset(300, 250);
   } else {
     formState.width = 1200;
     formState.height = 628;
@@ -627,6 +770,8 @@ function buildPayload(): AdCreativePayload {
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
     png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
     mp4: 'video/mp4',
     mov: 'video/quicktime',
   };
@@ -722,6 +867,12 @@ async function handleSaveAndSubmit(): Promise<void> {
 }
 
 function resolveCheckTitle(key: string): string {
+  if (key === 'name') {
+    return t('creatives.fields.name');
+  }
+  if (key === 'format') {
+    return t('creatives.mediaFields.format');
+  }
   const path = `creatives.specs.checks.${key}`;
   return te(path) ? t(path) : key;
 }
@@ -874,7 +1025,9 @@ function resolveCheckTitle(key: string): string {
               {{
                 formState.creative_type === 'sv_video'
                   ? t('creatives.specs.svVideoSpecHint')
-                  : t('creatives.specs.sbBannerSpecHint')
+                  : formState.creative_type === 'dss_display'
+                    ? `${t('dss.creativeSpecs.allowedSizes')} · ${t('dss.creativeSpecs.maxFileSize')}`
+                    : t('creatives.specs.sbBannerSpecHint')
               }}
             </div>
           </div>
@@ -883,9 +1036,32 @@ function resolveCheckTitle(key: string): string {
             {{
               formState.creative_type === 'sv_video'
                 ? '1920×1080 · 15s · MP4'
-                : '1200×628 · PNG · 480KB'
+                : formState.creative_type === 'dss_display'
+                  ? '300×250 · PNG · 240KB'
+                  : '1200×628 · PNG · 480KB'
             }}
           </a-button>
+        </div>
+
+        <div v-if="formState.creative_type === 'dss_display'" class="dss-presets-row">
+          <span class="dss-presets-label">{{ t('dss.creativeSpecs.title') }}:</span>
+          <div class="dss-presets-btns">
+            <a-button
+              v-for="preset in DSS_STANDARD_SIZE_PRESETS"
+              :key="preset.label"
+              size="small"
+              class="tabular-nums"
+              :type="
+                formState.width === preset.width && formState.height === preset.height
+                  ? 'primary'
+                  : 'default'
+              "
+              :ghost="formState.width === preset.width && formState.height === preset.height"
+              @click="applyDssSizePreset(preset.width, preset.height)"
+            >
+              {{ preset.label }}
+            </a-button>
+          </div>
         </div>
 
         <div class="media-grid">
@@ -1207,6 +1383,29 @@ function resolveCheckTitle(key: string): string {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.dss-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.dss-presets-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dss-presets-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 @media (max-width: 640px) {

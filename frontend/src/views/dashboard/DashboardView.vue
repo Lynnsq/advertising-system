@@ -261,6 +261,43 @@ function formatRawCardValue(
   }
 }
 
+interface SimpleChangeInfo {
+  current?: string | number | null;
+  previous?: string | number | null;
+  delta?: string | number | null;
+  change_pct?: string | null;
+  direction?: 'up' | 'down' | 'flat';
+}
+
+const consolidatedCpmChange = computed<SimpleChangeInfo | null>(() => {
+  const rec = kpiData.value?.changes?.cpm as SimpleChangeInfo | undefined;
+  return rec ?? null;
+});
+
+const consolidatedCpmToneClass = computed<string>(() => {
+  const ch = consolidatedCpmChange.value;
+  if (!ch || ch.change_pct === null || ch.change_pct === undefined || ch.direction === 'flat') {
+    return 'delta-neutral';
+  }
+  return ch.direction === 'down' ? 'delta-good' : 'delta-bad';
+});
+
+const consolidatedCpmChangeText = computed<string>(() => {
+  const ch = consolidatedCpmChange.value;
+  if (!ch || ch.change_pct === null || ch.change_pct === undefined) {
+    return t('dashboard.delta.noPrevious');
+  }
+  if (ch.direction === 'flat') {
+    return t('dashboard.delta.flat');
+  }
+  const scaled = parseDecimalToScaledInt(ch.change_pct, 2);
+  if (scaled === null) {
+    return t('dashboard.delta.noPrevious');
+  }
+  const prefix = scaled > 0n ? '+' : '';
+  return `${prefix}${formatPercent(ch.change_pct, 2)}`;
+});
+
 function deltaToneClass(card: DashboardKpiCardItem): string {
   if (card.change_pct === null || card.change_pct === undefined) {
     return 'delta-neutral';
@@ -342,19 +379,51 @@ function clearAllEvents(): void {
   selectedEventTypes.value = [];
 }
 
+function formatDetailScalar(val: unknown): string {
+  if (val === null || val === undefined || val === '') {
+    return '--';
+  }
+  if (typeof val === 'object') {
+    return Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${String(v ?? '--')}`)
+      .join(', ');
+  }
+  return String(val);
+}
+
 function formatDetailEntries(detail: Record<string, unknown> | null): string[] {
   if (!detail || typeof detail !== 'object') {
     return [];
   }
   const tags: string[] = [];
   if ('before' in detail && 'after' in detail) {
-    tags.push(`${String(detail.before ?? '--')} -> ${String(detail.after ?? '--')}`);
+    const beforeVal = detail.before;
+    const afterVal = detail.after;
+    if (
+      typeof beforeVal === 'object' &&
+      beforeVal !== null &&
+      typeof afterVal === 'object' &&
+      afterVal !== null &&
+      !Array.isArray(beforeVal) &&
+      !Array.isArray(afterVal)
+    ) {
+      const bRec = beforeVal as Record<string, unknown>;
+      const aRec = afterVal as Record<string, unknown>;
+      const fieldKeys = Array.from(new Set([...Object.keys(bRec), ...Object.keys(aRec)]));
+      for (const field of fieldKeys) {
+        const labelKey = `reconciliation.fieldsMap.${field}`;
+        const label = te(labelKey) ? t(labelKey) : field;
+        tags.push(`${label}: ${String(bRec[field] ?? '--')} -> ${String(aRec[field] ?? '--')}`);
+      }
+    } else {
+      tags.push(`${formatDetailScalar(beforeVal)} -> ${formatDetailScalar(afterVal)}`);
+    }
   }
   for (const [k, v] of Object.entries(detail)) {
     if (k === 'before' || k === 'after') {
       continue;
     }
-    tags.push(`${k}: ${String(v ?? '--')}`);
+    tags.push(`${k}: ${formatDetailScalar(v)}`);
   }
   return tags;
 }
@@ -645,6 +714,54 @@ onBeforeUnmount(() => {
                 {{ formatRawCardValue(card.previous_value, card) }}
               </span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Consolidated BCMath CPM & Delivery Strip -->
+      <div v-if="kpiData?.current" class="b2b-card consolidated-metrics-strip">
+        <div class="consolidated-cpm-pill">
+          <div class="cpm-label-group">
+            <span class="cpm-title">{{ t('analytics.metrics.cpm') }}</span>
+            <a-tooltip
+              v-if="kpiData.previous?.cpm !== undefined"
+              :title="`${t('dashboard.previousPeriodLabel')}: ${formatCurrency(kpiData.previous.cpm, activeCurrency, 4)}`"
+            >
+              <span class="delta-badge tabular-nums" :class="consolidatedCpmToneClass">
+                <ArrowUpOutlined v-if="consolidatedCpmChange?.direction === 'up'" />
+                <ArrowDownOutlined v-else-if="consolidatedCpmChange?.direction === 'down'" />
+                <MinusOutlined v-else />
+                <span>{{ consolidatedCpmChangeText }}</span>
+              </span>
+            </a-tooltip>
+          </div>
+          <MetricNumber
+            :value="kpiData.current.cpm"
+            type="currency"
+            :currency="activeCurrency"
+            :decimals="4"
+            inline
+            strong
+            class="cpm-value-num"
+          />
+        </div>
+
+        <div class="consolidated-delivery-pills tabular-nums">
+          <div class="delivery-pill-item">
+            <span class="delivery-pill-label">{{ t('analytics.metrics.impressions') }}</span>
+            <MetricNumber :value="kpiData.current.impressions" type="number" inline strong />
+          </div>
+          <div class="delivery-pill-item">
+            <span class="delivery-pill-label">{{ t('analytics.metrics.clicks') }}</span>
+            <MetricNumber :value="kpiData.current.clicks" type="number" inline strong />
+          </div>
+          <div class="delivery-pill-item">
+            <span class="delivery-pill-label">{{ t('analytics.metrics.orders') }}</span>
+            <MetricNumber :value="kpiData.current.orders" type="number" inline strong />
+          </div>
+          <div class="delivery-pill-item">
+            <span class="delivery-pill-label">{{ t('analytics.metrics.units') }}</span>
+            <MetricNumber :value="kpiData.current.units" type="number" inline strong />
           </div>
         </div>
       </div>
@@ -1029,6 +1146,59 @@ onBeforeUnmount(() => {
 }
 
 .sub-muted-row {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.consolidated-metrics-strip {
+  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-left: 3px solid var(--accent-primary);
+}
+
+.consolidated-cpm-pill {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cpm-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cpm-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.cpm-value-num {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.consolidated-delivery-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.delivery-pill-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.delivery-pill-label {
   font-size: 11px;
   color: var(--text-muted);
 }
