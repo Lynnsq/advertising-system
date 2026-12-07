@@ -37,6 +37,7 @@ export const DRILLDOWN_LEVELS = [
   'campaign',
   'ad_group',
   'keyword',
+  'dss_line_item',
 ] as const;
 
 export type DrilldownLevel = (typeof DRILLDOWN_LEVELS)[number];
@@ -46,6 +47,7 @@ export const QUADRANT_ENTITY_TYPES = [
   'ad_group',
   'item',
   'keyword',
+  'dss_line_item',
   'account',
 ] as const;
 
@@ -69,6 +71,7 @@ export const TREND_METRIC_KEYS = [
   'tacos',
   'ctr',
   'cpc',
+  'cpm',
   'cvr',
   'orders',
   'units',
@@ -87,6 +90,7 @@ export const PLACEMENT_METRIC_KEYS = [
   'acos',
   'ctr',
   'cpc',
+  'cpm',
   'cvr',
   'impressions',
   'clicks',
@@ -213,6 +217,7 @@ export interface TrendSeriesPoint {
   tacos: string | number;
   ctr: string | number;
   cpc: string | number;
+  cpm?: string | number;
   cvr: string | number;
 }
 

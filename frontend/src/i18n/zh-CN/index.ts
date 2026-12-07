@@ -1,6 +1,7 @@
 import phase2ZhCN from './phase2';
 import phase3ZhCN from './phase3';
 import phase4ZhCN from './phase4';
+import phase5ZhCN from './phase5';
 
 const zhCN = {
   app: {
@@ -100,7 +101,7 @@ const zhCN = {
   },
   layout: {
     workbenchTitle: 'AdOps 多租户工作台',
-    phaseBadge: 'Phase 1 RBAC',
+    phaseBadge: 'V1.0 企业版',
     collapseSidebar: '收起导航',
     expandSidebar: '展开导航',
     activeTenant: '当前租户',
@@ -164,6 +165,7 @@ const zhCN = {
     ...phase2ZhCN.menu,
     ...phase3ZhCN.menu,
     ...phase4ZhCN.menu,
+    ...phase5ZhCN.menu,
   },
   overview: {
     pageTitle: '多租户 IAM 与权限总览中心',
@@ -575,10 +577,30 @@ const zhCN = {
   proTable: phase2ZhCN.proTable,
   ads: {
     ...phase2ZhCN.ads,
+    metrics: {
+      ...phase2ZhCN.ads.metrics,
+      cpm: phase5ZhCN.dss.metrics.cpm,
+    },
+    campaigns: {
+      ...phase2ZhCN.ads.campaigns,
+      ...phase5ZhCN.dssCampaignTargeting,
+      validation: {
+        ...phase2ZhCN.ads.campaigns.validation,
+        dssDailyMin: phase5ZhCN.dssCampaignTargeting.dssMinDailyBudget,
+        dssTotalMin: phase5ZhCN.dssCampaignTargeting.dssMinTotalBudget,
+      },
+    },
     creatives: phase4ZhCN.creatives,
+    dss: phase5ZhCN.dss,
   },
   catalog: phase2ZhCN.catalog,
-  tasks: phase2ZhCN.tasks,
+  tasks: {
+    ...phase2ZhCN.tasks,
+    types: {
+      ...phase2ZhCN.tasks.types,
+      export_dss_line_items: phase5ZhCN.dss.exportTaskLabel,
+    },
+  },
   phase2: {
     ...phase2ZhCN.phase2,
     proTable: phase2ZhCN.proTable,
@@ -586,8 +608,41 @@ const zhCN = {
     catalog: phase2ZhCN.catalog,
     tasks: phase2ZhCN.tasks,
   },
-  dashboard: phase3ZhCN.dashboard,
-  analytics: phase3ZhCN.analytics,
+  dashboard: {
+    ...phase3ZhCN.dashboard,
+    trends: {
+      ...phase3ZhCN.dashboard.trends,
+      entityTypes: {
+        ...phase3ZhCN.dashboard.trends.entityTypes,
+        dss_line_item: phase5ZhCN.reconciliation.entityTypes.dss_line_item,
+      },
+    },
+  },
+  analytics: {
+    ...phase3ZhCN.analytics,
+    metrics: {
+      ...phase3ZhCN.analytics.metrics,
+      cpm: phase5ZhCN.dss.metrics.cpm,
+    },
+    drilldown: {
+      ...phase3ZhCN.analytics.drilldown,
+      levels: {
+        ...phase3ZhCN.analytics.drilldown.levels,
+        dss_line_item: phase5ZhCN.reconciliation.entityTypes.dss_line_item,
+      },
+      metaKeys: {
+        ...phase3ZhCN.analytics.drilldown.metaKeys,
+        ...phase5ZhCN.dss.drilldownMetaKeys,
+      },
+    },
+    quadrant: {
+      ...phase3ZhCN.analytics.quadrant,
+      entityTypes: {
+        ...phase3ZhCN.analytics.quadrant.entityTypes,
+        dss_line_item: phase5ZhCN.reconciliation.entityTypes.dss_line_item,
+      },
+    },
+  },
   charts: phase3ZhCN.charts,
   phase3: phase3ZhCN,
   automation: phase4ZhCN.automation,
@@ -596,6 +651,14 @@ const zhCN = {
   creatives: phase4ZhCN.creatives,
   buyBoxGuard: phase4ZhCN.buyBoxGuard,
   phase4: phase4ZhCN,
+  approvals: phase5ZhCN.approvals,
+  reconciliation: phase5ZhCN.reconciliation,
+  dss: phase5ZhCN.dss,
+  externalChange: phase5ZhCN.externalChange,
+  fineDataScopes: phase5ZhCN.fineDataScopes,
+  approvalSettings: phase5ZhCN.approvalSettings,
+  dssCampaignTargeting: phase5ZhCN.dssCampaignTargeting,
+  phase5: phase5ZhCN,
 };
 
 export default zhCN;
