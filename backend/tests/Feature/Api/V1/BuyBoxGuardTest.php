@@ -154,8 +154,8 @@ class BuyBoxGuardTest extends TestCase
             ->first();
         $this->assertInstanceOf(AdEventAnnotation::class, $lostBbAnno);
 
-        // 3. Verify both annotations surface on /api/v1/dashboard/trends
-        $today = Carbon::now('UTC')->format('Y-m-d');
+        // 3. Verify both annotations surface on /api/v1/dashboard/trends (EventAnnotationRecorder stores event_date in account timezone)
+        $today = Carbon::now($this->acc1001->timezone ?: 'UTC')->format('Y-m-d');
 
         $trendsResp = $this->getJson(
             "/api/v1/dashboard/trends?date_from={$today}&date_to={$today}&granularity=day&event_types=stockout,lost_buy_box",
@@ -225,8 +225,8 @@ class BuyBoxGuardTest extends TestCase
         $this->assertSame('enabled', $item08->fresh()?->status);
         $this->assertFalse((bool) $item08->fresh()?->paused_by_guard);
 
-        // Verify rule_executed annotation was recorded and visible in dashboard trends
-        $today = Carbon::now('UTC')->format('Y-m-d');
+        // Verify rule_executed annotation was recorded and visible in dashboard trends (EventAnnotationRecorder stores event_date in account timezone)
+        $today = Carbon::now($this->acc1001->timezone ?: 'UTC')->format('Y-m-d');
 
         $trendsResp = $this->getJson(
             "/api/v1/dashboard/trends?date_from={$today}&date_to={$today}&granularity=day&event_types=rule_executed",

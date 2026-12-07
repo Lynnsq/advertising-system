@@ -187,7 +187,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
         $this->assertEqualsCanonicalizing(['NOVA-ACC-2001', 'NOVA-ACC-2002'], $novaAccountCodes);
 
         $novaTrends = $this->getAs($this->novaAdmin, '/api/v1/dashboard/trends?date_from=2026-09-08&date_to=2026-12-06&granularity=month')->assertStatus(200);
-        $this->assertCount(7, (array) $novaTrends->json('data.annotations'));
+        $this->assertCount(8, (array) $novaTrends->json('data.annotations'));
 
         // Superadmin switching between Acme and Nova matches each tenant's admin exactly
         $acmeKpi = $this->getAs($this->acmeAdmin, '/api/v1/dashboard/kpi')->assertStatus(200);
@@ -232,7 +232,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
 
         $opTrends = $this->getAs($this->acmeOperator, '/api/v1/dashboard/trends?date_from=2026-09-08&date_to=2026-12-06&granularity=month')->assertStatus(200);
         $opAnnotations = (array) $opTrends->json('data.annotations');
-        $this->assertCount(6, $opAnnotations);
+        $this->assertCount(7, $opAnnotations);
         foreach ($opAnnotations as $anno) {
             $this->assertSame($this->acc1001->id, (int) $anno['account_id']);
         }
@@ -242,7 +242,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
         $this->assertSame('WM-ACC-1001', $opAccountDrill->json('data.items.0.code'));
 
         $opCmpDrill = $this->getAs($this->acmeOperator, '/api/v1/analytics/drilldown?level=campaign')->assertStatus(200);
-        $this->assertSame(3, (int) $opCmpDrill->json('data.pagination.total'));
+        $this->assertSame(4, (int) $opCmpDrill->json('data.pagination.total'));
 
         $adminAcc1001Placements = $this->getAs($this->acmeAdmin, "/api/v1/analytics/placements?ad_account_id={$this->acc1001->id}")->assertStatus(200);
         $opPlacements = $this->getAs($this->acmeOperator, '/api/v1/analytics/placements')->assertStatus(200);
@@ -250,7 +250,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
         $this->assertSame($adminAcc1001Placements->json('data.summary.sales'), $opPlacements->json('data.summary.sales'));
 
         $opQuadrant = $this->getAs($this->acmeOperator, '/api/v1/analytics/quadrant?entity_type=campaign')->assertStatus(200);
-        $this->assertSame(3, (int) $opQuadrant->json('data.quadrant_counts.total'));
+        $this->assertSame(4, (int) $opQuadrant->json('data.quadrant_counts.total'));
 
         $adminAcc1001Funnel = $this->getAs($this->acmeAdmin, "/api/v1/analytics/funnel?ad_account_id={$this->acc1001->id}")->assertStatus(200);
         $opFunnel = $this->getAs($this->acmeOperator, '/api/v1/analytics/funnel')->assertStatus(200);
@@ -277,7 +277,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
         $this->assertSame($adminUsKpi->json('data.current.store_total_sales'), $analystKpi->json('data.current.store_total_sales'));
 
         $analystTrends = $this->getAs($this->acmeAnalyst, '/api/v1/dashboard/trends?date_from=2026-09-08&date_to=2026-12-06&granularity=month')->assertStatus(200);
-        $this->assertCount(14, (array) $analystTrends->json('data.annotations'));
+        $this->assertCount(16, (array) $analystTrends->json('data.annotations'));
         $analystAnnoAccIds = collect((array) $analystTrends->json('data.annotations'))->pluck('account_id')->unique()->all();
         $this->assertNotContains($this->acc1004->id, $analystAnnoAccIds);
 
@@ -290,7 +290,7 @@ class AnalyticsIsolationAndPrecisionTest extends TestCase
         $this->assertSame($adminUsPlacements->json('data.summary.spend'), $analystPlacements->json('data.summary.spend'));
 
         $analystQuadrant = $this->getAs($this->acmeAnalyst, '/api/v1/analytics/quadrant?entity_type=campaign')->assertStatus(200);
-        $this->assertSame(7, (int) $analystQuadrant->json('data.quadrant_counts.total'));
+        $this->assertSame(9, (int) $analystQuadrant->json('data.quadrant_counts.total'));
 
         $analystFunnel = $this->getAs($this->acmeAnalyst, '/api/v1/analytics/funnel')->assertStatus(200);
         $adminUsFunnel = $this->getAs($this->acmeAdmin, '/api/v1/analytics/funnel?marketplace=US')->assertStatus(200);

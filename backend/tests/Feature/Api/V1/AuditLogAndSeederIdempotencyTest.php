@@ -213,9 +213,9 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'departments' => 5,
             'users' => 5,
             'roles' => 6,
-            'permissions' => 62,
-            'data_permission_scopes' => 4,
-            'audit_logs' => 6,
+            'permissions' => 69,
+            'data_permission_scopes' => 5,
+            'audit_logs' => 8,
             'ad_platforms' => 2,
             'stores' => 5,
             'platform_credentials' => 3,
@@ -223,23 +223,26 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
             'exchange_rates' => 6,
             'system_dictionaries' => 21,
             'catalog_products' => 16,
-            'ad_campaigns' => 12,
+            'ad_campaigns' => 15,
             'ad_groups' => 18,
             'ad_items' => 24,
             'ad_keywords' => 30,
             'ad_negative_keywords' => 12,
             'store_daily_sales' => 450,
-            'ad_daily_metrics' => 8100,
+            'ad_daily_metrics' => 8820,
             'ad_placement_daily_metrics' => 16200,
             'ad_search_term_metrics' => 600,
-            'ad_event_annotations' => 24,
+            'ad_event_annotations' => 27,
             'async_tasks' => 0,
             'automation_rules' => 6,
             'automation_rule_runs' => 5,
             'dayparting_schedules' => 4,
             'alert_rules' => 6,
             'alert_logs' => 6,
-            'ad_creatives' => 7,
+            'ad_creatives' => 11,
+            'dss_line_items' => 5,
+            'approval_requests' => 6,
+            'reconciliation_logs' => 3,
         ];
 
         $firstCounts = [];
@@ -250,6 +253,10 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
         }
         $firstCounts['role_has_permissions'] = DB::table('role_has_permissions')->count();
         $firstCounts['model_has_roles'] = DB::table('model_has_roles')->count();
+
+        $firstMetricSums = DB::table('ad_daily_metrics')
+            ->selectRaw('SUM(spend) AS sum_spend, SUM(sales_14d) AS sum_sales_14d')
+            ->first();
 
         // Execute DatabaseSeeder a second time
         $this->seed(DatabaseSeeder::class);
@@ -262,6 +269,12 @@ class AuditLogAndSeederIdempotencyTest extends TestCase
                 "Table {$table} row count changed after second DatabaseSeeder execution",
             );
         }
+
+        $secondMetricSums = DB::table('ad_daily_metrics')
+            ->selectRaw('SUM(spend) AS sum_spend, SUM(sales_14d) AS sum_sales_14d')
+            ->first();
+        $this->assertSame((string) $firstMetricSums?->sum_spend, (string) $secondMetricSums?->sum_spend);
+        $this->assertSame((string) $firstMetricSums?->sum_sales_14d, (string) $secondMetricSums?->sum_sales_14d);
 
         // Verify 90-day metric invariants (BCMath exactness & attribution window monotonicity)
         $this->assertSame(

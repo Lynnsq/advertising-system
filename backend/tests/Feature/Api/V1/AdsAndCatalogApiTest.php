@@ -185,7 +185,7 @@ class AdsAndCatalogApiTest extends TestCase
             '/api/v1/ads/campaigns?sort_by=spend&sort_dir=desc&date_from=2026-09-10&date_to=2026-10-10&display_currency=MXN',
             $adminHeaders,
         );
-        $sortedResp->assertStatus(200)->assertJsonPath('data.pagination.total', 9);
+        $sortedResp->assertStatus(200)->assertJsonPath('data.pagination.total', 11);
         $spends = collect((array) $sortedResp->json('data.items'))->pluck('metrics.spend')->all();
         $this->assertGreaterThanOrEqual(2, count($spends));
         for ($i = 0; $i < count($spends) - 1; $i++) {

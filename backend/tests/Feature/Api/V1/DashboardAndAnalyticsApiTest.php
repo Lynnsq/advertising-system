@@ -297,7 +297,7 @@ class DashboardAndAnalyticsApiTest extends TestCase
         );
 
         $annotations = (array) $monthResp->json('data.annotations');
-        $this->assertCount(17, $annotations);
+        $this->assertCount(19, $annotations);
         foreach ($annotations as $anno) {
             foreach ([
                 'id',
@@ -360,6 +360,7 @@ class DashboardAndAnalyticsApiTest extends TestCase
             'campaign' => 'ad_group',
             'ad_group' => 'keyword',
             'keyword' => null,
+            'dss_line_item' => null,
         ];
 
         foreach ($expectedLevels as $level => $nextLevel) {
@@ -375,7 +376,10 @@ class DashboardAndAnalyticsApiTest extends TestCase
 
             foreach ($items as $item) {
                 $this->assertSame($level, $item['level'] ?? null);
-                $this->assertSame($nextLevel, $item['next_level'] ?? null);
+                $expectedItemNextLevel = ($level === 'campaign' && (($item['meta']['campaign_type'] ?? null) === 'dss'))
+                    ? 'dss_line_item'
+                    : $nextLevel;
+                $this->assertSame($expectedItemNextLevel, $item['next_level'] ?? null);
                 $this->assertArrayHasKey('dimension_key', $item);
                 $this->assertArrayHasKey('label', $item);
                 $this->assertArrayHasKey('metrics', $item);
@@ -509,7 +513,7 @@ class DashboardAndAnalyticsApiTest extends TestCase
             ->assertJsonPath('data.higher_y_is_better', true)
             ->assertJsonPath('data.benchmark_source.x', 'mean')
             ->assertJsonPath('data.benchmark_source.y', 'weighted_total')
-            ->assertJsonCount(9, 'data.items');
+            ->assertJsonCount(11, 'data.items');
 
         $items = (array) $roasResp->json('data.items');
         $xBench = (string) $roasResp->json('data.x_benchmark');
