@@ -102,6 +102,7 @@ class MetricsCalculator
      *     tacos: string,
      *     ctr: string,
      *     cpc: string,
+     *     cpm: string,
      *     cvr: string,
      * }
      */
@@ -162,6 +163,7 @@ class MetricsCalculator
 
         $ctr = $this->divide(bcmul((string) $clicks, '100', 0), (string) $impressions, 2);
         $cpc = $this->divide($spend, (string) $clicks, 4);
+        $cpm = $this->divide(bcmul($spend, '1000', 2), (string) $impressions, 4);
         $cvr = $this->divide(bcmul((string) $orders, '100', 0), (string) $clicks, 2);
 
         return [
@@ -178,6 +180,7 @@ class MetricsCalculator
             'tacos' => $tacos,
             'ctr' => $ctr,
             'cpc' => $cpc,
+            'cpm' => $cpm,
             'cvr' => $cvr,
         ];
     }

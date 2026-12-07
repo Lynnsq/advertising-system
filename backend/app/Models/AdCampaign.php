@@ -158,4 +158,12 @@ class AdCampaign extends Model
     {
         return $this->hasMany(DaypartingSchedule::class, 'campaign_id');
     }
+
+    /**
+     * @return HasMany<DssLineItem, $this>
+     */
+    public function dssLineItems(): HasMany
+    {
+        return $this->hasMany(DssLineItem::class, 'campaign_id');
+    }
 }

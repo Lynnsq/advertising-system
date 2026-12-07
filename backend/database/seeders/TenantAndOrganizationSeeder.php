@@ -40,7 +40,11 @@ class TenantAndOrganizationSeeder extends Seeder
                         'default_currency' => 'USD',
                         'default_timezone' => 'America/Los_Angeles',
                         'settings' => [
+                            'approval_enabled' => true,
                             'approval_budget_threshold' => 1000,
+                            'approval_budget_increase_amount' => 200,
+                            'approval_budget_increase_pct' => 50,
+                            'approval_batch_pause_threshold' => 2,
                             'max_effective_cpc_multiplier_warn' => 2.5,
                             'circuit_breaker_daily_spend_pct' => 120,
                             'dingtalk_webhook_url' => 'https://oapi.dingtalk.com/robot/send?access_token=acme_mock_token_1234567890',
@@ -57,7 +61,11 @@ class TenantAndOrganizationSeeder extends Seeder
                         'default_currency' => 'USD',
                         'default_timezone' => 'America/New_York',
                         'settings' => [
+                            'approval_enabled' => true,
                             'approval_budget_threshold' => 1500,
+                            'approval_budget_increase_amount' => 300,
+                            'approval_budget_increase_pct' => 50,
+                            'approval_batch_pause_threshold' => 2,
                             'max_effective_cpc_multiplier_warn' => 2.5,
                             'circuit_breaker_daily_spend_pct' => 115,
                             'dingtalk_webhook_url' => 'https://oapi.dingtalk.com/robot/send?access_token=nova_mock_token_0987654321',

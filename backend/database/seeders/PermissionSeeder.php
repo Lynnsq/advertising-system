@@ -247,6 +247,25 @@ class PermissionSeeder extends Seeder
             'i18n_key' => 'ads.creatives.manage',
         ]);
 
+        $dssView = $this->upsertPermission('ads.dss.view', [
+            'type' => 'menu',
+            'parent_id' => $ads->id,
+            'route_path' => '/ads/dss',
+            'component' => 'ads/DssView',
+            'icon' => 'FundProjectionScreenOutlined',
+            'sort_order' => 200,
+            'i18n_key' => 'menu.adDss',
+        ]);
+        $this->upsertPermission('ads.dss.manage', [
+            'type' => 'button',
+            'parent_id' => $dssView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 201,
+            'i18n_key' => 'ads.dss.manage',
+        ]);
+
         // Automation & Alerts group
         $automation = $this->upsertPermission('automation', [
             'type' => 'menu',
@@ -322,6 +341,55 @@ class PermissionSeeder extends Seeder
             'icon' => null,
             'sort_order' => 187,
             'i18n_key' => 'alerts.logs.view',
+        ]);
+
+        // Approvals & Reconciliation group
+        $approvals = $this->upsertPermission('approvals', [
+            'type' => 'menu',
+            'parent_id' => null,
+            'route_path' => '/approvals',
+            'component' => null,
+            'icon' => 'CheckSquareOutlined',
+            'sort_order' => 19,
+            'i18n_key' => 'menu.approvals',
+        ]);
+
+        $approvalsView = $this->upsertPermission('approvals.view', [
+            'type' => 'menu',
+            'parent_id' => $approvals->id,
+            'route_path' => '/approvals/requests',
+            'component' => 'approvals/ApprovalsView',
+            'icon' => 'AuditOutlined',
+            'sort_order' => 191,
+            'i18n_key' => 'menu.approvalCenter',
+        ]);
+        $this->upsertPermission('approvals.manage', [
+            'type' => 'button',
+            'parent_id' => $approvalsView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 192,
+            'i18n_key' => 'approvals.manage',
+        ]);
+
+        $reconciliationView = $this->upsertPermission('reconciliation.view', [
+            'type' => 'menu',
+            'parent_id' => $approvals->id,
+            'route_path' => '/approvals/reconciliation',
+            'component' => 'approvals/ReconciliationView',
+            'icon' => 'SyncOutlined',
+            'sort_order' => 193,
+            'i18n_key' => 'menu.reconciliationCenter',
+        ]);
+        $this->upsertPermission('reconciliation.run', [
+            'type' => 'button',
+            'parent_id' => $reconciliationView->id,
+            'route_path' => null,
+            'component' => null,
+            'icon' => null,
+            'sort_order' => 194,
+            'i18n_key' => 'reconciliation.run',
         ]);
 
         // IAM group

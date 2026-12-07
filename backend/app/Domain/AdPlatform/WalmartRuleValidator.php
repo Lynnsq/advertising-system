@@ -82,7 +82,10 @@ class WalmartRuleValidator
                 $thresholds['sv_min_daily_budget'] ?? $thresholds['sb_min_daily_budget'] ?? '50.00',
                 $thresholds['sv_min_total_budget'] ?? $thresholds['sb_min_total_budget'] ?? '100.00',
             ],
-            'dss' => ['1.00', '1.00'],
+            'dss' => [
+                $thresholds['dss_min_daily_budget'] ?? '25.00',
+                $thresholds['dss_min_total_budget'] ?? '50.00',
+            ],
             default => [null, null],
         };
 
@@ -154,7 +157,7 @@ class WalmartRuleValidator
             },
             'sponsored_brands' => $thresholds['sb_min_bid'] ?? '0.5000',
             'sponsored_videos' => $thresholds['sv_min_bid'] ?? '0.5000',
-            'dss' => '0.0100',
+            'dss' => $thresholds['dss_min_cpm_bid'] ?? '2.0000',
             default => null,
         };
 
@@ -178,6 +181,45 @@ class WalmartRuleValidator
                 $minBid,
                 $normalizedType,
                 $normalizedTargeting !== '' ? $normalizedTargeting : 'default',
+            );
+        }
+
+        return $errors;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function validateDssLineItem(
+        int|float|string $cpmBid,
+        int|float|string $budget,
+        ?int $tenantId = null,
+    ): array {
+        $errors = [];
+        $thresholds = $this->resolveThresholds($tenantId);
+
+        $minCpmBid = $this->metrics->normalizeDecimal($thresholds['dss_min_cpm_bid'] ?? '2.0000', 4);
+        $minBudget = $this->metrics->normalizeDecimal($thresholds['dss_min_line_item_budget'] ?? '50.00', 2);
+
+        $cpmBidNorm = $this->tryNormalizeDecimal($cpmBid, 4);
+        if ($cpmBidNorm === null) {
+            $errors[] = 'CPM bid must be a valid decimal number.';
+        } elseif (bccomp($cpmBidNorm, $minCpmBid, 4) < 0) {
+            $errors[] = sprintf(
+                'CPM bid ($%s) must be at least $%s for DSS line item.',
+                $cpmBidNorm,
+                $minCpmBid,
+            );
+        }
+
+        $budgetNorm = $this->tryNormalizeDecimal($budget, 2);
+        if ($budgetNorm === null) {
+            $errors[] = 'Line item budget must be a valid decimal number.';
+        } elseif (bccomp($budgetNorm, $minBudget, 2) < 0) {
+            $errors[] = sprintf(
+                'Line item budget ($%s) must be at least $%s for DSS line item.',
+                $budgetNorm,
+                $minBudget,
             );
         }
 

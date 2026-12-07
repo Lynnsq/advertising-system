@@ -8,6 +8,7 @@ use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasAdDataScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class AdCreative extends Model
@@ -83,5 +84,13 @@ class AdCreative extends Model
     public function campaign(): BelongsTo
     {
         return $this->belongsTo(AdCampaign::class, 'campaign_id');
+    }
+
+    /**
+     * @return HasMany<DssLineItem, $this>
+     */
+    public function dssLineItems(): HasMany
+    {
+        return $this->hasMany(DssLineItem::class, 'creative_id');
     }
 }
